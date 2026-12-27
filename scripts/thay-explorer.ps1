@@ -109,12 +109,16 @@ try {
     $front = { [Te]::GetForegroundWindow() -eq (Main) -and (Explorers) -eq 0 }
     function Pick([string]$Path) { Start-Process explorer.exe "/select,`"$Path`"" }
     Check "explorer /select khi QCfile đang mở" { Pick (Join-Path $two "b3.bin") } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (30*" -and (& $front) }
+    # Gọi ngay lúc cửa sổ Explorer trước còn đang đóng: Explorer có thể bỏ qua lời gọi này.
     $tabs = Tabs
     Check "explorer /select file khác, dùng lại tab" { Pick (Join-Path $two "b1.bin") } { (Status) -like "5 mục, đang chọn 1 (10*" -and (Tabs) -eq $tabs -and (& $front) }
     Stop-App
     Check "explorer /select khi QCfile chưa mở" { Pick (Join-Path $one "Ảnh số 4.bin") } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (4*" -and (& $front) }
+    Start-Sleep -Seconds 2
     Check "explorer /select trong thư mục 3000 file" { Pick (Join-Path $many "f2999.txt") } { (Title) -like "nhiều*" -and (Status) -like "3*000 mục, đang chọn 1 *" -and (& $front) }
+    Start-Sleep -Seconds 2
     Check "explorer với dấu nháy quanh cả /select" { Start-Process explorer.exe "`"/select,$(Join-Path $one 'Ảnh số 2.bin')`"" } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (2*" -and (& $front) }
+    Start-Sleep -Seconds 2
     Check "explorer mở thư mục" { Start-Process explorer.exe "`"$two`"" } { (Title) -like "hai, có dấu phẩy*" -and (Status) -eq "5 mục" -and (& $front) }
     Check "explorer mở This PC" { Start-Process explorer.exe "shell:MyComputerFolder" } { (Title) -like "This PC*" -and (& $front) }
     Stop-App
