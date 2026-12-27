@@ -84,6 +84,41 @@ pub fn is_same(one: &Path, other: &Path) -> bool {
     plain(one) == plain(other)
 }
 
+/// File được chọn trong câu lệnh `explorer.exe /select,"C:\Kho\a.txt"`. App hay viết dấu nháy ở nhiều
+/// chỗ khác nhau: quanh đường dẫn, quanh cả `/select,...`, hoặc không có.
+pub fn asked_item(command: &str) -> Option<String> {
+    const SWITCH: &str = "/select,";
+    // Chỉ đổi chữ A tới Z, nên vị trí trong hai chuỗi trùng nhau.
+    let lower = command.to_ascii_lowercase();
+    let at = lower.find(SWITCH)?;
+    if !lower[..at].contains("explorer") {
+        return None;
+    }
+    first_path(&command[at + SWITCH.len()..])
+}
+
+/// Nơi được mở trong câu lệnh `explorer.exe "C:\Kho"`, không kèm lựa chọn nào khác.
+pub fn asked_folder(command: &str) -> Option<String> {
+    let command = command.trim_start();
+    let (program, rest) = match command.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"')?,
+        None => command.split_once(' ')?,
+    };
+    if !program.to_ascii_lowercase().contains("explorer") {
+        return None;
+    }
+    let rest = rest.trim_start();
+    (!rest.trim_start_matches('"').starts_with('/')).then(|| first_path(rest))?
+}
+
+fn first_path(rest: &str) -> Option<String> {
+    let rest = rest.trim_start();
+    let rest = rest.strip_prefix('"').unwrap_or(rest);
+    // Tên file trên Windows không chứa dấu nháy.
+    let path = rest.split('"').next()?.trim().replace('/', r"\");
+    (!path.is_empty()).then_some(path)
+}
+
 /// `C:\`
 pub fn is_drive(path: &Path) -> bool {
     path.to_str().is_some_and(|text| {
@@ -107,6 +142,42 @@ mod tests {
         assert_eq!(named(r"C:\"), None);
         assert_eq!(title(Path::new(BIN)), "Thùng rác");
         assert_eq!(title(Path::new("Kho")), "Kho");
+    }
+
+    #[test]
+    fn doc_cau_lenh_explorer() {
+        let asked = |command: &str| asked_item(command);
+        let known = |path: &str| Some(path.to_owned());
+        assert_eq!(
+            asked(r#""C:\Windows\explorer.exe" /select,"D:\Kho ảnh\a, b.txt""#),
+            known(r"D:\Kho ảnh\a, b.txt")
+        );
+        assert_eq!(
+            asked(r#"explorer.exe "/select,D:\Kho ảnh\a.txt""#),
+            known(r"D:\Kho ảnh\a.txt")
+        );
+        assert_eq!(
+            asked(r"EXPLORER /n,/Select, D:/Kho/a.txt "),
+            known(r"D:\Kho\a.txt")
+        );
+        assert_eq!(asked(r#"explorer.exe "D:\Kho""#), None);
+        assert_eq!(asked("explorer.exe /select,"), None);
+        assert_eq!(
+            asked_folder(r#""C:\Windows\explorer.exe" "D:\Kho ảnh""#),
+            known(r"D:\Kho ảnh")
+        );
+        assert_eq!(
+            asked_folder("explorer shell:MyComputerFolder"),
+            known("shell:MyComputerFolder")
+        );
+        assert_eq!(asked_folder(r"C:\Windows\Explorer.EXE"), None);
+        assert_eq!(
+            asked_folder(r"C:\Windows\explorer.exe /factory,{75dff2b7} -Embedding"),
+            None
+        );
+        assert_eq!(asked_folder(r#"explorer.exe "/select,D:\a""#), None);
+        assert_eq!(asked_folder(r"khac.exe D:\Kho"), None);
+        assert_eq!(asked(r"khac.exe /select,D:\Kho\a.txt"), None);
     }
 
     #[test]

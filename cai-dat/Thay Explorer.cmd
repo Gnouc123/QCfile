@@ -1,5 +1,6 @@
 @echo off
 rem Win+E, thu muc, o dia, This PC, Thung rac va nut "Hien trong thu muc" cua app khac mo bang QCfile.
+rem App goi thang explorer.exe thi co mot tien trinh nho "qcfile.exe --canh" chuyen giup, tu chay khi dang nhap Windows.
 rem Chi ghi cai dat cua nguoi dung nay, khong can quyen quan tri. Go bang "Tra ve Explorer.cmd".
 set LOI=1
 set "QC=%~dp0qcfile.exe"
@@ -15,6 +16,8 @@ reg add "HKCU\Software\Classes\CLSID\{645FF040-5081-101B-9F08-00AA002F954E}\shel
 reg add "HKCU\Software\Classes\CLSID\{645FF040-5081-101B-9F08-00AA002F954E}\shell\open\command" /ve /d "\"%QC%\" --mo \"::{645FF040-5081-101B-9F08-00AA002F954E}\"" /f >nul || set LOI=1
 reg add "HKCU\Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command" /ve /d "\"%QC%\"" /f >nul || set LOI=1
 reg add "HKCU\Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command" /v DelegateExecute /d "" /f >nul || set LOI=1
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v QCfile /d "\"%QC%\" --canh" /f >nul || set LOI=1
+start "" "%QC%" --canh <nul >nul 2>nul
 echo.
 if defined LOI (echo Co muc khong ghi duoc.) else echo Xong. Thu muc, This PC va Thung rac gio mo bang QCfile.
 :het

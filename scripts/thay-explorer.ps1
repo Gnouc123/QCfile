@@ -17,6 +17,10 @@ public static class Te {
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void SHParseDisplayName(string name, IntPtr ctx, out IntPtr id, uint ask, out uint got);
     [DllImport("shell32.dll")] static extern IntPtr ILFindLastID(IntPtr id);
     [DllImport("shell32.dll")] static extern int SHOpenFolderAndSelectItems(IntPtr folder, uint count, IntPtr[] items, uint flags);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr Style(IntPtr w, int which);
+    // Đang hiện và không còn kiểu trong suốt.
+    public static bool IsClear(IntPtr w) { return IsWindowVisible(w) && ((long)Style(w, -20) & 0x80000) == 0; }
     public static string Text(IntPtr w) { var b = new StringBuilder(4000); GetText(w, 13, (IntPtr)4000, b); return b.ToString(); }
     static IntPtr Id(string path) { IntPtr id; uint got; SHParseDisplayName(path, IntPtr.Zero, out id, 0, out got); return id; }
     // `full`: đưa mã đầy đủ thay vì mã con, như Chrome và Edge.
@@ -38,6 +42,10 @@ Copy-Item $Exe (Join-Path $home1 "qcfile.exe")
 Copy-Item "cai-dat\*.cmd" $home1
 foreach ($size in 1..5) { [IO.File]::WriteAllBytes((Join-Path $one "Ảnh số $size.bin"), (New-Object byte[] ($size * 1024))); [IO.File]::WriteAllBytes((Join-Path $two "b$size.bin"), (New-Object byte[] ($size * 10240))) }
 
+$many = Join-Path $root "nhiều"; New-Item $many -ItemType Directory -Force | Out-Null
+foreach ($n in 1..3000) { [IO.File]::WriteAllText((Join-Path $many ("f{0:d4}.txt" -f $n)), "") }
+$zip = Join-Path $root "nén.zip"; Compress-Archive (Join-Path $two "*") $zip -Force
+
 function Main { [Te]::FindWindow("QCfileWindow", [NullString]::Value) }
 function Child([string]$Class) { [Te]::FindWindowEx((Main), [IntPtr]::Zero, $Class, [NullString]::Value) }
 function Status { [Te]::Text((Child "msctls_statusbar32")) }
@@ -57,7 +65,11 @@ function Check([string]$What, [scriptblock]$Do, [scriptblock]$Test, [int]$Second
     "ĐẠT | $What (gọi $called ms, xong $($clock.ElapsedMilliseconds) ms): $(See)" | Out-Host
 }
 function Stop-Explorers { (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.FullName -like "*explorer.exe" } | ForEach-Object { $_.Quit() }; Start-Sleep -Milliseconds 500 }
-function Stop-App { if ((Main) -ne [IntPtr]::Zero) { [Te]::PostMessageW((Main), 0x10, [IntPtr]0, [IntPtr]0) | Out-Null }; $end = (Get-Date).AddSeconds(8); while ((Get-Process qcfile -ErrorAction SilentlyContinue) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 } }
+function Stop-App { if ((Main) -ne [IntPtr]::Zero) { [Te]::PostMessageW((Main), 0x10, [IntPtr]0, [IntPtr]0) | Out-Null }; $end = (Get-Date).AddSeconds(8); while ((Apps).Count -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 } }
+# Tiến trình canh chạy suốt, không tính là app đang mở.
+function Watcher { @(Get-Process qcfile -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*--canh*" }) }
+function Apps { , @(Get-Process qcfile -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -notlike "*--canh*" }) }
+function Shown { -not ((New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.FullName -like "*explorer.exe" -and -not [Te]::IsClear([IntPtr]$_.HWND) }) }
 function Verb([string]$Name) { (New-Object -ComObject Shell.Application).NameSpace(0).ParseName($Name).InvokeVerb() }
 
 # explorer.exe phải đang chạy như trên máy thật.
@@ -67,10 +79,16 @@ Stop-Explorers
 # Chỉ đếm lệnh mở; Windows còn tự nhớ tên của mọi app đã chạy ở MuiCache.
 function Keys { @(reg query HKCU\Software\Classes /s /ve /f qcfile.exe 2>$null | Select-String "qcfile.exe").Count }
 $before = Keys
+function Run-Value { (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -ErrorAction SilentlyContinue).QCfile }
+# Cửa sổ có từ trước khi canh thì phải để yên.
+Start-Process explorer.exe "`"$one`""; Start-Sleep -Seconds 4
 & (Join-Path $home1 "Thay Explorer.cmd") /im
 if ($LASTEXITCODE) { throw "Thay Explorer.cmd lỗi" }
+if ((Run-Value) -ne "`"$(Join-Path $home1 'qcfile.exe')`" --canh") { throw "Lệnh tự chạy sai: $(Run-Value)" }
 if ((Keys) -ne $before + 5) { throw "Đếm được $(Keys) lệnh, trước đó $before" }
 try {
+    Check "Có tiến trình canh, cửa sổ mở từ trước được để yên" { Start-Sleep -Seconds 2 } { (Watcher).Count -eq 1 -and (Explorers) -eq 1 -and (Shown) }
+    Stop-Explorers
     Check "Hiện trong thư mục khi QCfile chưa mở" { "   mã $([Te]::Reveal($one, @((Join-Path $one 'Ảnh số 3.bin'))))" | Out-Host } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (3*" -and (Explorers) -eq 0 }
     Check "Hiện trong thư mục khác, chọn hai file" { [Te]::Reveal($two, @((Join-Path $two "b1.bin"), (Join-Path $two "b4.bin"))) | Out-Null } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 2 (50*" -and (Explorers) -eq 0 }
     $tabs = Tabs
@@ -84,20 +102,49 @@ try {
     Check "Lệnh start mở This PC" { Start-Process "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}" } { (Title) -like "This PC*" -and (Explorers) -eq 0 }
     Check "Mở thư mục" { Start-Process $two } { (Title) -like "hai, có dấu phẩy*" -and (Explorers) -eq 0 }
     Check "Mở ổ đĩa" { Start-Process "C:\" } { (Title) -like "C:*" -and (Explorers) -eq 0 }
-    Check "Tiến trình phụ tự thoát, chỉ còn cửa sổ chính" { } { @(Get-Process qcfile).Count -eq 1 }
+    Check "Tiến trình phụ tự thoát, chỉ còn cửa sổ chính" { } { (Apps).Count -eq 1 }
     Check "Mở lại ngay lúc app đang thoát" { [Te]::PostMessageW((Main), 0x10, [IntPtr]0, [IntPtr]0) | Out-Null; Start-Process $one } { (Title) -like "Thư mục Một*" }
     Start-Sleep -Seconds 6
-    # Chỉ để biết, không bắt buộc: các app gọi thẳng explorer.exe.
-    foreach ($call in @("/select,`"$(Join-Path $two 'b3.bin')`""), @("`"$two`""), @("shell:MyComputerFolder")) {
-        $old = Title
-        Start-Process explorer.exe $call
-        Start-Sleep -Seconds 4
-        "ĐO | explorer.exe $call : trước '$old', $(See)" | Out-Host
+    # App gọi thẳng explorer.exe: tiến trình canh chuyển sang QCfile.
+    $front = { [Te]::GetForegroundWindow() -eq (Main) -and (Explorers) -eq 0 }
+    function Pick([string]$Path) { Start-Process explorer.exe "/select,`"$Path`"" }
+    Check "explorer /select khi QCfile đang mở" { Pick (Join-Path $two "b3.bin") } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (30*" -and (& $front) }
+    # Gọi ngay lúc cửa sổ Explorer trước còn đang đóng: Explorer có thể bỏ qua lời gọi này.
+    $tabs = Tabs
+    Check "explorer /select file khác, dùng lại tab" { Pick (Join-Path $two "b1.bin") } { (Status) -like "5 mục, đang chọn 1 (10*" -and (Tabs) -eq $tabs -and (& $front) }
+    Stop-App
+    Check "explorer /select khi QCfile chưa mở" { Pick (Join-Path $one "Ảnh số 4.bin") } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (4*" -and (& $front) }
+    Start-Sleep -Seconds 2
+    Check "explorer /select trong thư mục 3000 file" { Pick (Join-Path $many "f2999.txt") } { (Title) -like "nhiều*" -and (Status) -like "3*000 mục, đang chọn 1 *" -and (& $front) }
+    Start-Sleep -Seconds 2
+    Check "explorer với dấu nháy quanh cả /select" { Start-Process explorer.exe "`"/select,$(Join-Path $one 'Ảnh số 2.bin')`"" } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (2*" -and (& $front) }
+    Start-Sleep -Seconds 2
+    Check "explorer mở thư mục" { Start-Process explorer.exe "`"$two`"" } { (Title) -like "hai, có dấu phẩy*" -and (Status) -eq "5 mục" -and (& $front) }
+    Check "explorer mở This PC" { Start-Process explorer.exe "shell:MyComputerFolder" } { (Title) -like "This PC*" -and (& $front) }
+    Stop-App
+    Check "Ba lần gọi liền nhau khi QCfile chưa mở" { Pick (Join-Path $one "Ảnh số 1.bin"); Pick (Join-Path $two "b2.bin"); Pick (Join-Path $many "f0001.txt") } { (Tabs) -ge 3 -and (Explorers) -eq 0 -and (Apps).Count -eq 1 } 20
+    Check "explorer mở This PC lần nữa" { Start-Process explorer.exe "shell:MyComputerFolder" } { (Title) -like "This PC*" -and (& $front) }
+    # Nơi QCfile không mở được: cửa sổ Explorer phải còn và hiện rõ như thường.
+    foreach ($place in @("shell:ControlPanelFolder"), @("`"$zip`""), @("shell:::{679F85CB-0220-4080-B29B-5540CC05AAB6}")) {
+        Check "Trả lại cửa sổ Explorer: $place" { Start-Process explorer.exe $place; Start-Sleep -Seconds 3 } { (Explorers) -eq 1 -and (Shown) -and (Title) -like "This PC*" }
         Stop-Explorers
     }
+    $watcher = Watcher
+    if ($watcher.Count -ne 1) { $failed += "Có $($watcher.Count) tiến trình canh" }
+    Start-Sleep -Seconds 1
+    $watcher[0].Refresh(); $cpu = $watcher[0].TotalProcessorTime.TotalMilliseconds; Start-Sleep -Seconds 5; $watcher[0].Refresh()
+    "ĐO | tiến trình canh: $($watcher[0].TotalProcessorTime.TotalMilliseconds - $cpu) ms CPU trong 5 giây rảnh, cả bài thử $($watcher[0].TotalProcessorTime.TotalMilliseconds) ms; RAM riêng $([math]::Round($watcher[0].PrivateMemorySize64 / 1MB, 1)) MB, đang chiếm $([math]::Round($watcher[0].WorkingSet64 / 1MB, 1)) MB" | Out-Host
+    # Explorer chết rồi chạy lại thì vẫn chuyển được.
+    Get-Process explorer | Stop-Process -Force; Start-Sleep -Seconds 4
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 5 }
+    Check "Sau khi Explorer chạy lại" { Pick (Join-Path $two "b5.bin") } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (50*" -and (Explorers) -eq 0 } 20
     Stop-App
     & (Join-Path $home1 "Tra ve Explorer.cmd") /im
     if ((Keys) -ne $before) { $failed += "Còn khóa sau khi trả về"; reg query HKCU\Software\Classes /s /f qcfile | Out-Host }
+    if (Run-Value) { $failed += "Còn lệnh tự chạy sau khi trả về" }
+    if (Get-Process qcfile -ErrorAction SilentlyContinue) { $failed += "Còn tiến trình sau khi trả về" }
+    Check "Trả về thì explorer /select ra Explorer" { Start-Process explorer.exe "/select,`"$(Join-Path $two 'b3.bin')`""; Start-Sleep -Seconds 3 } { (Explorers) -eq 1 -and (Shown) -and (Main) -eq [IntPtr]::Zero }
+    Stop-Explorers
     Check "Trả về thì Explorer hiện file" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 3.bin"))) | Out-Null } { (Explorers) -ge 1 -and (Main) -eq [IntPtr]::Zero } 20
     Stop-Explorers
 } finally {
