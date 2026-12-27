@@ -82,8 +82,9 @@ const SELECT: Duration = Duration::from_millis(1500);
 /// QCfile không mở được, hoặc Explorer không chịu đóng, sau chừng này: trả cửa sổ lại.
 const FINISH: Duration = Duration::from_secs(8);
 
-/// Câu lệnh đã đọc còn giá trị trong chừng này.
-const REMEMBER: Duration = Duration::from_secs(15);
+/// Đã có lời gọi mà không thấy cửa sổ mới sau chừng này thì mở thẳng ở QCfile. Gặp khi Explorer dùng
+/// lại một cửa sổ cũ, có thể là cửa sổ đang đóng của lần gọi ngay trước.
+const UNSEEN: Duration = Duration::from_millis(2500);
 
 const SENDING: u8 = 0;
 const SENT: u8 = 1;
@@ -271,12 +272,12 @@ fn remember(window: HWND) {
         return;
     };
     ASKED.with_borrow_mut(|known| known.push((PathBuf::from(item), Instant::now())));
+    start_clock();
 }
 
 /// File mà app vừa bảo chọn trong thư mục này. Mỗi lần gọi chỉ dùng một lần.
 fn asked_in(folder: &Path) -> Vec<PathBuf> {
     ASKED.with_borrow_mut(|known| {
-        known.retain(|(_, since)| since.elapsed() < REMEMBER);
         let found = known.iter().position(|(item, _)| {
             item.parent()
                 .is_some_and(|parent| place::is_same(parent, folder))
@@ -325,8 +326,13 @@ fn catch(window: HWND) {
                 closing: None,
             });
         });
-        SetTimer(Some(HOST.get()), 1, BEAT, None);
     }
+    start_clock();
+}
+
+fn start_clock() {
+    // SAFETY: đồng hồ của chính cửa sổ này, đang chạy thì chỉ đặt lại nhịp.
+    unsafe { SetTimer(Some(HOST.get()), 1, BEAT, None) };
 }
 
 fn unveil(window: HWND, layered: bool) {
@@ -351,11 +357,19 @@ fn check() {
         return;
     }
     let left: Vec<Caught> = CAUGHT.take().into_iter().filter_map(step).collect();
-    let is_empty = CAUGHT.with_borrow_mut(|caught| {
+    let is_quiet = CAUGHT.with_borrow_mut(|caught| {
         caught.extend(left);
         caught.is_empty()
     });
-    if is_empty {
+    let unseen: Vec<_> = ASKED.with_borrow_mut(|known| {
+        known
+            .extract_if(.., |(_, since)| since.elapsed() >= UNSEEN)
+            .collect()
+    });
+    for (item, _) in unseen {
+        open_directly(item);
+    }
+    if is_quiet && ASKED.with_borrow(Vec::is_empty) {
         // SAFETY: đồng hồ của chính cửa sổ này.
         let _ = unsafe { KillTimer(Some(HOST.get()), 1) };
     }
@@ -436,6 +450,22 @@ fn deliver(folder: PathBuf) -> Delivery {
         items: Some(sender),
         state,
     }
+}
+
+fn open_directly(item: PathBuf) {
+    let _ = thread::Builder::new()
+        .name("mo-qcfile".into())
+        .spawn(move || {
+            let Some(folder) = item.parent().map(Path::to_owned) else {
+                return;
+            };
+            // Ổ mạng đã mất có thể làm câu hỏi này lâu, nên hỏi ở luồng riêng.
+            if item.is_absolute() && item.exists() {
+                let (sender, receiver) = channel();
+                let _ = sender.send(vec![item]);
+                open(folder, &receiver, &AtomicU8::new(SENDING));
+            }
+        });
 }
 
 fn open(folder: PathBuf, items: &Receiver<Vec<PathBuf>>, state: &AtomicU8) {
