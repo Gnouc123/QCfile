@@ -80,21 +80,6 @@ Stop-Explorers
 function Keys { @(reg query HKCU\Software\Classes /s /ve /f qcfile.exe 2>$null | Select-String "qcfile.exe").Count }
 $before = Keys
 function Run-Value { (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -ErrorAction SilentlyContinue).QCfile }
-# Để so: khi không có QCfile, Explorer mất bao lâu mới chọn xong file ở thư mục mở lần đầu.
-foreach ($count in 5, 3000) {
-    $fresh = Join-Path $root "mới $count"; New-Item $fresh -ItemType Directory -Force | Out-Null
-    foreach ($n in 1..$count) { [IO.File]::WriteAllText((Join-Path $fresh ("f{0:d4}.txt" -f $n)), "") }
-    $clock = [Diagnostics.Stopwatch]::StartNew(); $opened = 0
-    Start-Process explorer.exe "/select,`"$(Join-Path $fresh ('f{0:d4}.txt' -f ($count - 1)))`""
-    while ($clock.Elapsed.TotalSeconds -lt 12) {
-        $window = (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.FullName -like "*explorer.exe" } | Select-Object -First 1
-        if ($window -and -not $opened) { $opened = $clock.ElapsedMilliseconds }
-        if ($window -and $window.Document.SelectedItems().Count) { break }
-        Start-Sleep -Milliseconds 30
-    }
-    "ĐO | Explorer một mình, thư mục mới $count file: thấy cửa sổ sau $opened ms, chọn xong sau $($clock.ElapsedMilliseconds) ms" | Out-Host
-    Stop-Explorers
-}
 # Cửa sổ có từ trước khi canh thì phải để yên.
 Start-Process explorer.exe "`"$one`""; Start-Sleep -Seconds 4
 & (Join-Path $home1 "Thay Explorer.cmd") /im
@@ -129,6 +114,7 @@ try {
     Stop-App
     Check "explorer /select khi QCfile chưa mở" { Pick (Join-Path $one "Ảnh số 4.bin") } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (4*" -and (& $front) }
     Check "explorer /select trong thư mục 3000 file" { Pick (Join-Path $many "f2999.txt") } { (Title) -like "nhiều*" -and (Status) -like "3*000 mục, đang chọn 1 *" -and (& $front) }
+    Check "explorer với dấu nháy quanh cả /select" { Start-Process explorer.exe "`"/select,$(Join-Path $two 'b2.bin')`"" } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (20*" -and (& $front) }
     Check "explorer mở thư mục" { Start-Process explorer.exe "`"$two`"" } { (Title) -like "hai, có dấu phẩy*" -and (& $front) }
     Check "explorer mở This PC" { Start-Process explorer.exe "shell:MyComputerFolder" } { (Title) -like "This PC*" -and (& $front) }
     Stop-App

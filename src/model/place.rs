@@ -84,6 +84,23 @@ pub fn is_same(one: &Path, other: &Path) -> bool {
     plain(one) == plain(other)
 }
 
+/// File được chọn trong câu lệnh `explorer.exe /select,"C:\Kho\a.txt"`. App hay viết dấu nháy ở nhiều
+/// chỗ khác nhau: quanh đường dẫn, quanh cả `/select,...`, hoặc không có.
+pub fn asked_item(command: &str) -> Option<String> {
+    const SWITCH: &str = "/select,";
+    // Chỉ đổi chữ A tới Z, nên vị trí trong hai chuỗi trùng nhau.
+    let lower = command.to_ascii_lowercase();
+    let at = lower.find(SWITCH)?;
+    if !lower[..at].contains("explorer") {
+        return None;
+    }
+    let rest = command[at + SWITCH.len()..].trim_start();
+    let rest = rest.strip_prefix('"').unwrap_or(rest);
+    // Tên file trên Windows không chứa dấu nháy.
+    let path = rest.split('"').next()?.trim().replace('/', r"\");
+    (!path.is_empty()).then_some(path)
+}
+
 /// `C:\`
 pub fn is_drive(path: &Path) -> bool {
     path.to_str().is_some_and(|text| {
@@ -107,6 +124,27 @@ mod tests {
         assert_eq!(named(r"C:\"), None);
         assert_eq!(title(Path::new(BIN)), "Thùng rác");
         assert_eq!(title(Path::new("Kho")), "Kho");
+    }
+
+    #[test]
+    fn doc_cau_lenh_explorer() {
+        let asked = |command: &str| asked_item(command);
+        let known = |path: &str| Some(path.to_owned());
+        assert_eq!(
+            asked(r#""C:\Windows\explorer.exe" /select,"D:\Kho ảnh\a, b.txt""#),
+            known(r"D:\Kho ảnh\a, b.txt")
+        );
+        assert_eq!(
+            asked(r#"explorer.exe "/select,D:\Kho ảnh\a.txt""#),
+            known(r"D:\Kho ảnh\a.txt")
+        );
+        assert_eq!(
+            asked(r"EXPLORER /n,/Select, D:/Kho/a.txt "),
+            known(r"D:\Kho\a.txt")
+        );
+        assert_eq!(asked(r#"explorer.exe "D:\Kho""#), None);
+        assert_eq!(asked("explorer.exe /select,"), None);
+        assert_eq!(asked(r"khac.exe /select,D:\Kho\a.txt"), None);
     }
 
     #[test]

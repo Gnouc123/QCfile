@@ -4,12 +4,15 @@
 //! trình này chờ Windows báo có cửa sổ mới: thấy cửa sổ Explorer thì làm trong suốt, đọc thư mục và
 //! mục đang chọn, mở ở QCfile rồi đóng nó. Nơi QCfile không mở được (Control Panel, file ZIP, thư
 //! viện) thì trả cửa sổ lại nguyên vẹn. Lúc không có cửa sổ nào cần xem thì không có đồng hồ chạy.
+//!
+//! Không trông cậy hẳn vào mục Explorer đang chọn: trên máy ảo thử, lần đầu mở một thư mục Explorer
+//! không chọn gì cả. Vì vậy tiến trình này đọc luôn câu lệnh của `explorer.exe` vừa được gọi.
 //! Ý tưởng học từ rustyfiles (giấy phép MIT): https://github.com/gelenmedya/rustyfiles
 
 use std::{
     cell::{Cell, RefCell},
     env, mem,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process,
     sync::{
         Arc,
@@ -43,14 +46,14 @@ use windows::{
                 ShellWindows,
             },
             WindowsAndMessaging::{
-                CHILDID_SELF, CreateWindowExW, DefWindowProcW, DispatchMessageW, EVENT_OBJECT_SHOW,
-                EnumWindows, FindWindowExW, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetClassNameW,
-                GetLayeredWindowAttributes, GetMessageW, GetWindowLongPtrW,
-                GetWindowThreadProcessId, HWND_MESSAGE, IsWindow, IsWindowVisible, KillTimer,
-                LWA_ALPHA, MSG, OBJID_WINDOW, PostMessageW, PostQuitMessage, RegisterClassW,
-                SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, WINDOW_EX_STYLE,
-                WINDOW_STYLE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_DESTROY,
-                WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
+                CHILDID_SELF, CreateWindowExW, DefWindowProcW, DispatchMessageW,
+                EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, EnumWindows, FindWindowExW, GA_ROOT,
+                GWL_EXSTYLE, GetAncestor, GetClassNameW, GetLayeredWindowAttributes, GetMessageW,
+                GetWindowLongPtrW, GetWindowThreadProcessId, HWND_MESSAGE, IsWindow,
+                IsWindowVisible, KillTimer, LWA_ALPHA, MSG, OBJID_WINDOW, PostMessageW,
+                PostQuitMessage, RegisterClassW, SetLayeredWindowAttributes, SetTimer,
+                SetWindowLongPtrW, WINDOW_EX_STYLE, WINDOW_STYLE, WINEVENT_OUTOFCONTEXT,
+                WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_DESTROY, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
             },
         },
     },
@@ -58,7 +61,10 @@ use windows::{
 };
 
 use super::send_to_window;
-use crate::{model::place, win::item_path};
+use crate::{
+    model::place,
+    win::{command_line, item_path},
+};
 
 pub const SWITCH: &str = "--canh";
 /// Bảo tiến trình canh dừng, chờ tới khi nó thoát hẳn.
@@ -72,9 +78,12 @@ const GIVE_UP: Duration = Duration::from_secs(4);
 /// Nơi QCfile không mở được phải đứng yên chừng này mới tính: lúc mới mở Explorer có thể chưa tới nơi.
 const SETTLE: Duration = Duration::from_millis(250);
 /// Thư mục mở ngay; mục đang chọn tới sau thì chờ thêm lâu nhất chừng này.
-const SELECT: Duration = Duration::from_secs(4);
+const SELECT: Duration = Duration::from_millis(1500);
 /// QCfile không mở được, hoặc Explorer không chịu đóng, sau chừng này: trả cửa sổ lại.
 const FINISH: Duration = Duration::from_secs(8);
+
+/// Câu lệnh đã đọc còn giá trị trong chừng này.
+const REMEMBER: Duration = Duration::from_secs(15);
 
 const SENDING: u8 = 0;
 const SENT: u8 = 1;
@@ -112,6 +121,8 @@ thread_local! {
     static CAUGHT: RefCell<Vec<Caught>> = const { RefCell::new(Vec::new()) };
     /// Các cửa sổ đã xem hoặc có từ trước, không đụng tới nữa.
     static SEEN: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
+    /// File mà `explorer.exe` vừa được bảo chọn, và lúc đó.
+    static ASKED: RefCell<Vec<(PathBuf, Instant)>> = const { RefCell::new(Vec::new()) };
     static BUSY: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -149,10 +160,10 @@ pub fn run() -> Result<()> {
         HOST.set(host);
         // Nghe trước rồi mới đếm cửa sổ có sẵn: tin báo chỉ tới trong vòng nhận tin ở dưới.
         let hook = SetWinEventHook(
-            EVENT_OBJECT_SHOW,
+            EVENT_OBJECT_CREATE,
             EVENT_OBJECT_SHOW,
             None,
-            Some(on_show),
+            Some(on_event),
             0,
             0,
             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
@@ -206,10 +217,14 @@ extern "system" fn host_proc(
 }
 
 fn is_explorer(window: HWND) -> bool {
+    class_is(window, "CabinetWClass")
+}
+
+fn class_is(window: HWND, name: &str) -> bool {
     let mut class = [0u16; 32];
     // SAFETY: bộ đệm cục bộ; cửa sổ đã mất thì hàm trả về 0.
     let length = unsafe { GetClassNameW(window, &mut class) } as usize;
-    String::from_utf16_lossy(&class[..length]) == "CabinetWClass"
+    String::from_utf16_lossy(&class[..length]) == name
 }
 
 extern "system" fn skip_existing(window: HWND, _: LPARAM) -> BOOL {
@@ -227,9 +242,9 @@ extern "system" fn skip_existing(window: HWND, _: LPARAM) -> BOOL {
     TRUE
 }
 
-extern "system" fn on_show(
+extern "system" fn on_event(
     _: HWINEVENTHOOK,
-    _: u32,
+    event: u32,
     window: HWND,
     object: i32,
     child: i32,
@@ -237,9 +252,43 @@ extern "system" fn on_show(
     _: u32,
 ) {
     // Tin này tới với mọi cửa sổ của mọi app: loại sớm cho nhẹ.
-    if object != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || !is_explorer(window) {
+    if object != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 {
         return;
     }
+    match event {
+        // `explorer.exe` vừa được gọi tạo cửa sổ ngầm này, rồi thoát trước khi cửa sổ thật hiện.
+        EVENT_OBJECT_CREATE if class_is(window, "OleMainThreadWndClass") => remember(window),
+        EVENT_OBJECT_SHOW if is_explorer(window) => catch(window),
+        _ => {}
+    }
+}
+
+fn remember(window: HWND) {
+    let mut id = 0;
+    // SAFETY: `id` là biến cục bộ.
+    unsafe { GetWindowThreadProcessId(window, Some(&mut id)) };
+    let Some(item) = command_line(id).and_then(|command| place::asked_item(&command)) else {
+        return;
+    };
+    ASKED.with_borrow_mut(|known| known.push((PathBuf::from(item), Instant::now())));
+}
+
+/// File mà app vừa bảo chọn trong thư mục này. Mỗi lần gọi chỉ dùng một lần.
+fn asked_in(folder: &Path) -> Vec<PathBuf> {
+    ASKED.with_borrow_mut(|known| {
+        known.retain(|(_, since)| since.elapsed() < REMEMBER);
+        let found = known.iter().position(|(item, _)| {
+            item.parent()
+                .is_some_and(|parent| place::is_same(parent, folder))
+        });
+        found
+            .map(|index| known.remove(index).0)
+            .into_iter()
+            .collect()
+    })
+}
+
+fn catch(window: HWND) {
     // SAFETY: các hàm nhận cửa sổ đã mất thì chỉ trả về lỗi.
     unsafe {
         if GetAncestor(window, GA_ROOT) != window {
@@ -322,8 +371,9 @@ fn step(mut caught: Caught) -> Option<Caught> {
     let Some(delivery) = &mut caught.delivery else {
         let is_over = match look(caught.window) {
             Look::Folder(folder, items) => {
+                let asked = asked_in(&folder);
                 let mut delivery = deliver(folder);
-                delivery.choose(items);
+                delivery.choose(if asked.is_empty() { items } else { asked });
                 caught.delivery = Some(delivery);
                 return Some(caught);
             }

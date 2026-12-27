@@ -10,11 +10,13 @@ use std::{
 };
 
 use windows::{
+    Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation},
     Win32::{
-        Foundation::{FILETIME, SYSTEMTIME, WIN32_ERROR},
+        Foundation::{CloseHandle, FILETIME, SYSTEMTIME, UNICODE_STRING, WIN32_ERROR},
         System::{
             Com::{CoTaskMemFree, IBindCtx},
             SystemInformation::GetLocalTime,
+            Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
             Time::{
                 FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
                 TzSpecificLocalTimeToSystemTime,
@@ -95,6 +97,33 @@ pub fn item_path(item: &IShellItem) -> PathBuf {
             .or_else(|_| item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING))
     };
     name.map_or(PathBuf::new(), |name| PathBuf::from(take(name)))
+}
+
+/// Câu lệnh đã gọi một tiến trình đang chạy.
+pub fn command_line(process: u32) -> Option<String> {
+    // Windows ghi một `UNICODE_STRING` ở đầu rồi tới chữ; `u64` cho đúng căn lề. Câu lệnh dài nhất
+    // là 32.767 chữ.
+    let mut buffer = vec![0u64; 8200];
+    let size = size_of_val(buffer.as_slice()) as u32;
+    let mut length = 0;
+    // SAFETY: bộ đệm sống tới hết hàm, Windows không ghi quá `size`; con trỏ chữ nằm trong bộ đệm đó.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?;
+        let status = NtQueryInformationProcess(
+            process,
+            ProcessCommandLineInformation,
+            buffer.as_mut_ptr().cast(),
+            size,
+            &mut length,
+        );
+        let _ = CloseHandle(process);
+        let text = &*buffer.as_ptr().cast::<UNICODE_STRING>();
+        if status.is_err() || text.Buffer.is_null() {
+            return None;
+        }
+        let text = std::slice::from_raw_parts(text.Buffer.0, usize::from(text.Length) / 2);
+        Some(String::from_utf16_lossy(text))
+    }
 }
 
 /// Giờ trên máy của một mốc FILETIME.
