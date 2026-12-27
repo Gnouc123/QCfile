@@ -4,6 +4,7 @@ mod actions;
 mod app;
 mod batch;
 mod branches;
+mod catcher;
 mod clipboard;
 mod columns;
 mod controls;
@@ -297,6 +298,15 @@ pub fn run() -> Result<()> {
         .is_some_and(|text| text == opener::SWITCH)
     {
         return opener::run();
+    }
+    match env::args_os().nth(1) {
+        // Chạy nền từ lúc đăng nhập: lỗi thì thôi, không hiện hộp báo.
+        Some(text) if text == catcher::SWITCH => return catcher::run().or(Ok(())),
+        Some(text) if text == catcher::STOP => {
+            catcher::stop();
+            return Ok(());
+        }
+        _ => {}
     }
     let asked = env::args_os().nth(1).and_then(|text| asked_path(&text));
     if hand_over(asked.as_deref()) {

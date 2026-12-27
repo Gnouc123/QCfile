@@ -12,7 +12,7 @@ Nâng từ bản 0.8.0: chế độ thử giữ nguyên như bạn đang đặt,
 
 ## Dùng thay File Explorer
 
-Đặt hai file trong thư mục [cai-dat](cai-dat) cạnh `qcfile.exe`, rồi mở `Thay Explorer.cmd`. Từ đó Win+E, thư mục, ổ đĩa, This PC, Thùng rác và nút "Hiện trong thư mục" của app khác mở bằng QCfile. Mở `Tra ve Explorer.cmd` để trả về như cũ. App nào tự gọi thẳng `explorer.exe` thì vẫn ra Explorer. Taskbar, menu Start và màn hình nền vẫn là của Explorer.
+Đặt hai file trong thư mục [cai-dat](cai-dat) cạnh `qcfile.exe`, rồi mở `Thay Explorer.cmd`. Từ đó Win+E, thư mục, ổ đĩa, This PC, Thùng rác và nút "Hiện trong thư mục" của app khác mở bằng QCfile. Mở `Tra ve Explorer.cmd` để trả về như cũ. App nào tự gọi thẳng `explorer.exe` cũng được chuyển sang QCfile, nhờ một tiến trình nhỏ chạy nền từ lúc đăng nhập Windows. Control Panel, file ZIP, thư viện và Quick access vẫn mở bằng Explorer. Trước khi thay `qcfile.exe` bằng bản mới, mở `Tra ve Explorer.cmd` để tiến trình đó dừng. Taskbar, menu Start và màn hình nền vẫn là của Explorer.
 
 ## Chưa thử
 

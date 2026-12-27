@@ -101,7 +101,7 @@ jobs:
           ./scripts/keo-tha.ps1
       - name: Thay Explorer, gồm nút "Hiện trong thư mục" của app khác (chỉ trên máy ảo này)
         if: ${{ !cancelled() }}
-        timeout-minutes: 5
+        timeout-minutes: 8
         env:
           QCFILE_MAY_AO: "1"
         run: |

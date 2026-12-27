@@ -1,5 +1,7 @@
 @echo off
 rem Tra moi thu ve File Explorer nhu cu. Khong go QCfile, khong dong vao file nao khac.
+reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v QCfile /f >nul 2>nul
+if exist "%~dp0qcfile.exe" start "" /wait "%~dp0qcfile.exe" --thoi-canh
 reg delete "HKCU\Software\Classes\Directory\shell\open" /f >nul 2>nul
 reg delete "HKCU\Software\Classes\Directory\shell" /ve /f >nul 2>nul
 reg delete "HKCU\Software\Classes\Drive\shell\open" /f >nul 2>nul

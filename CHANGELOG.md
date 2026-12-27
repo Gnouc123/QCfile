@@ -1,5 +1,13 @@
 # Nhật ký thay đổi
 
+## 1.7.0
+
+- App nào tự gọi thẳng `explorer.exe` để hiện file hay mở thư mục thì nay cũng ra QCfile, chọn sẵn đúng file, kể cả khi QCfile đang đóng.
+- Để làm việc đó, `Thay Explorer.cmd` bật một tiến trình nhỏ chạy nền (`qcfile.exe --canh`), tự chạy khi đăng nhập Windows. `Tra ve Explorer.cmd` tắt và gỡ nó.
+- Control Panel, file ZIP, thư viện và Quick access vẫn mở bằng Explorer.
+
+Đang dùng bản cũ: mở `Tra ve Explorer.cmd` của bản này, thay `qcfile.exe`, rồi mở `Thay Explorer.cmd`.
+
 ## 1.6.1
 
 - Nút "Hiện trong thư mục" của Edge và Chrome chọn sẵn đúng file, trước đó chỉ mở thư mục.
