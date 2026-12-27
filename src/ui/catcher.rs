@@ -82,8 +82,8 @@ const SELECT: Duration = Duration::from_millis(1500);
 /// QCfile không mở được, hoặc Explorer không chịu đóng, sau chừng này: trả cửa sổ lại.
 const FINISH: Duration = Duration::from_secs(8);
 
-/// Đã có lời gọi mà không thấy cửa sổ mới sau chừng này thì mở thẳng ở QCfile. Gặp khi Explorer dùng
-/// lại một cửa sổ cũ, có thể là cửa sổ đang đóng của lần gọi ngay trước.
+/// Đã có lời gọi mà không thấy cửa sổ mới sau chừng này thì mở thẳng ở QCfile. Gặp khi app gọi đúng
+/// lúc cửa sổ Explorer trước đang đóng: Explorer bỏ mất lời gọi đó.
 const UNSEEN: Duration = Duration::from_millis(2500);
 
 const SENDING: u8 = 0;
@@ -111,6 +111,24 @@ struct Delivery {
     state: Arc<AtomicU8>,
 }
 
+/// Một lần gọi thẳng `explorer.exe`, đọc từ câu lệnh.
+struct Asked {
+    path: PathBuf,
+    /// Bảo chọn mục này trong thư mục chứa nó, không phải mở nó.
+    is_item: bool,
+    since: Instant,
+}
+
+impl Asked {
+    fn folder(&self) -> Option<&Path> {
+        if self.is_item {
+            self.path.parent()
+        } else {
+            Some(&self.path)
+        }
+    }
+}
+
 enum Look {
     NotReady,
     Elsewhere,
@@ -122,8 +140,8 @@ thread_local! {
     static CAUGHT: RefCell<Vec<Caught>> = const { RefCell::new(Vec::new()) };
     /// Các cửa sổ đã xem hoặc có từ trước, không đụng tới nữa.
     static SEEN: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
-    /// File mà `explorer.exe` vừa được bảo chọn, và lúc đó.
-    static ASKED: RefCell<Vec<(PathBuf, Instant)>> = const { RefCell::new(Vec::new()) };
+    /// Các lần gọi `explorer.exe` chưa thấy cửa sổ.
+    static ASKED: RefCell<Vec<Asked>> = const { RefCell::new(Vec::new()) };
     static BUSY: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -268,24 +286,37 @@ fn remember(window: HWND) {
     let mut id = 0;
     // SAFETY: `id` là biến cục bộ.
     unsafe { GetWindowThreadProcessId(window, Some(&mut id)) };
-    let Some(item) = command_line(id).and_then(|command| place::asked_item(&command)) else {
+    let Some(command) = command_line(id) else {
         return;
     };
-    ASKED.with_borrow_mut(|known| known.push((PathBuf::from(item), Instant::now())));
+    let (path, is_item) = if let Some(item) = place::asked_item(&command) {
+        (PathBuf::from(item), true)
+    } else if let Some(folder) = place::asked_folder(&command) {
+        let path = place::named(&folder).unwrap_or_else(|| folder.into());
+        (path, false)
+    } else {
+        return;
+    };
+    ASKED.with_borrow_mut(|known| {
+        known.push(Asked {
+            path,
+            is_item,
+            since: Instant::now(),
+        });
+    });
     start_clock();
 }
 
-/// File mà app vừa bảo chọn trong thư mục này. Mỗi lần gọi chỉ dùng một lần.
-fn asked_in(folder: &Path) -> Vec<PathBuf> {
+/// Lần gọi ứng với thư mục này. Mỗi lần gọi chỉ dùng một lần.
+fn asked_in(folder: &Path) -> Option<Asked> {
     ASKED.with_borrow_mut(|known| {
-        let found = known.iter().position(|(item, _)| {
-            item.parent()
-                .is_some_and(|parent| place::is_same(parent, folder))
-        });
-        found
-            .map(|index| known.remove(index).0)
-            .into_iter()
-            .collect()
+        let is_here = |asked: &Asked| {
+            asked
+                .folder()
+                .is_some_and(|other| place::is_same(other, folder))
+        };
+        let index = known.iter().position(is_here)?;
+        Some(known.remove(index))
     })
 }
 
@@ -363,12 +394,10 @@ fn check() {
     });
     let unseen: Vec<_> = ASKED.with_borrow_mut(|known| {
         known
-            .extract_if(.., |(_, since)| since.elapsed() >= UNSEEN)
+            .extract_if(.., |asked| asked.since.elapsed() >= UNSEEN)
             .collect()
     });
-    for (item, _) in unseen {
-        open_directly(item);
-    }
+    unseen.into_iter().for_each(open_directly);
     if is_quiet && ASKED.with_borrow(Vec::is_empty) {
         // SAFETY: đồng hồ của chính cửa sổ này.
         let _ = unsafe { KillTimer(Some(HOST.get()), 1) };
@@ -387,7 +416,12 @@ fn step(mut caught: Caught) -> Option<Caught> {
             Look::Folder(folder, items) => {
                 let asked = asked_in(&folder);
                 let mut delivery = deliver(folder);
-                delivery.choose(if asked.is_empty() { items } else { asked });
+                match asked {
+                    Some(asked) if asked.is_item => delivery.choose(vec![asked.path]),
+                    // Chỉ bảo mở thư mục: không phải chờ mục nào.
+                    Some(_) => delivery.items = None,
+                    None => delivery.choose(items),
+                }
                 caught.delivery = Some(delivery);
                 return Some(caught);
             }
@@ -452,19 +486,25 @@ fn deliver(folder: PathBuf) -> Delivery {
     }
 }
 
-fn open_directly(item: PathBuf) {
+fn open_directly(asked: Asked) {
     let _ = thread::Builder::new()
         .name("mo-qcfile".into())
         .spawn(move || {
-            let Some(folder) = item.parent().map(Path::to_owned) else {
+            let Some(folder) = asked.folder().map(Path::to_owned) else {
                 return;
             };
             // Ổ mạng đã mất có thể làm câu hỏi này lâu, nên hỏi ở luồng riêng.
-            if item.is_absolute() && item.exists() {
-                let (sender, receiver) = channel();
-                let _ = sender.send(vec![item]);
-                open(folder, &receiver, &AtomicU8::new(SENDING));
+            let is_there = place::is_virtual(&folder)
+                || folder.is_absolute() && folder.is_dir() && asked.path.exists();
+            if !is_there {
+                return;
             }
+            let (sender, receiver) = channel();
+            if asked.is_item {
+                let _ = sender.send(vec![asked.path]);
+            }
+            drop(sender);
+            open(folder, &receiver, &AtomicU8::new(SENDING));
         });
 }
 
