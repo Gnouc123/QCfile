@@ -72,7 +72,7 @@ const GIVE_UP: Duration = Duration::from_secs(4);
 /// Nơi QCfile không mở được phải đứng yên chừng này mới tính: lúc mới mở Explorer có thể chưa tới nơi.
 const SETTLE: Duration = Duration::from_millis(250);
 /// Thư mục mở ngay; mục đang chọn tới sau thì chờ thêm lâu nhất chừng này.
-const SELECT: Duration = Duration::from_millis(1500);
+const SELECT: Duration = Duration::from_secs(4);
 /// QCfile không mở được, hoặc Explorer không chịu đóng, sau chừng này: trả cửa sổ lại.
 const FINISH: Duration = Duration::from_secs(8);
 
