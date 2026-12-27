@@ -1,0 +1,13 @@
+name: do
+on: { push: { branches: [thu-do] } }
+permissions: { contents: read }
+jobs:
+  do:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          ./do.ps1
