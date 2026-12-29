@@ -195,6 +195,9 @@ pub fn run(command: Command) {
         Command::ShellMenu => {
             with(|app| app.settings.shell_menu = !app.settings.shell_menu);
         }
+        Command::QuickFind => {
+            with(|app| app.settings.quick_find = !app.settings.quick_find);
+        }
         Command::ShowHidden => {
             with(|app| {
                 app.settings.show_hidden = !app.settings.show_hidden;

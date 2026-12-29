@@ -181,11 +181,17 @@ fn found(folder: &Path, filter: &str, find: Find) -> (Vec<String>, Vec<String>) 
         ..View::default()
     };
     let (mut deep, mut inside) = (Vec::new(), Vec::new());
-    search::search(folder, &view, &AtomicBool::new(false), &mut |part| {
-        let text = |name: &std::ffi::OsString| name.to_string_lossy().into_owned();
-        deep.extend(part.entries.iter().map(|entry| text(&entry.name)));
-        inside.extend(part.inside.iter().map(text));
-    });
+    search::search(
+        folder,
+        &view,
+        &std::collections::HashSet::new(),
+        &AtomicBool::new(false),
+        &mut |part| {
+            let text = |name: &std::ffi::OsString| name.to_string_lossy().into_owned();
+            deep.extend(part.entries.iter().map(|entry| text(&entry.name)));
+            inside.extend(part.inside.iter().map(text));
+        },
+    );
     deep.sort();
     inside.sort();
     (deep, inside)

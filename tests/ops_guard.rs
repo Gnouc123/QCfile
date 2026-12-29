@@ -48,10 +48,12 @@ fn violations(name: &str, code: &str) -> Vec<String> {
         .collect()
 }
 
-/// Bộ theo dõi mở thư mục chỉ với quyền đọc danh sách.
+/// Bộ theo dõi mở thư mục chỉ với quyền đọc danh sách. Phần hỏi QCsearch chỉ mở và ghi vào pipe, xem
+/// `phan_hoi_qcsearch_chi_mo_pipe`.
 fn is_known_reader(path: &Path, found: &str) -> bool {
-    path.ends_with("src/list/watch.rs")
-        && (found.ends_with("OpenOptions") || found.ends_with("File::options"))
+    let opens = found.ends_with("OpenOptions") || found.ends_with("File::options");
+    path.ends_with("src/list/watch.rs") && opens
+        || path.ends_with("src/ask/pipe.rs") && (opens || found.ends_with("WriteFile"))
 }
 
 fn rust_files(folder: &Path, found: &mut Vec<PathBuf>) {
@@ -90,6 +92,20 @@ fn chi_module_ops_duoc_sua_o_dia() {
         "Sửa ổ đĩa ngoài src/ops:\n{}",
         found.join("\n")
     );
+}
+
+/// `src/ask/pipe.rs` có đúng một chỗ mở, nằm sau chốt chỉ nhận tên của pipe.
+#[test]
+fn phan_hoi_qcsearch_chi_mo_pipe() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ask/pipe.rs");
+    let code = fs::read_to_string(path).unwrap();
+    assert!(code.contains(r#"const PREFIX: &str = r"\\.\pipe\";"#));
+    assert!(code.contains(r#"pub const NAME: &str = r"\\.\pipe\QCsearch";"#));
+    assert_eq!(code.matches(".open(").count(), 1);
+    assert_eq!(code.matches("File::options()").count(), 1);
+    let guard = code.find("if !name.starts_with(PREFIX)").unwrap();
+    let open = code.find(".open(name)").unwrap();
+    assert!(guard < open);
 }
 
 #[test]

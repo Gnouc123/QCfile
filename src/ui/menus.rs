@@ -61,7 +61,7 @@ commands! {
     Cut, Copy, Paste, Rename, Recycle, DeleteForever, Undo, Redo, NewFolder, Zip, Unzip,
     CopyPath, Properties, Pin, SelectAll, Stop,
     ShowHidden, Sandbox, PickSandbox, ShowJournal, ClearJournal, About,
-    OpenPlace, IconsSmall, IconsMedium, IconsLarge, IconsBigger, ShellMenu, IconsSmaller,
+    OpenPlace, IconsSmall, IconsMedium, IconsLarge, IconsBigger, ShellMenu, IconsSmaller, QuickFind,
     IconsGrid, IconsBigGrid, FindMenu, Preview, Restore, EmptyBin,
 }
 
@@ -493,11 +493,13 @@ pub fn main_menu() {
             app.settings.show_hidden,
             app.settings.sandbox_on,
             app.settings.shell_menu,
+            app.settings.quick_find,
             app.undo.clone(),
             app.redo.clone(),
         )
     });
-    let (Some((ui, hidden, sandbox, shell_menu, undo, redo)), Some(menu)) = (state, Popup::new())
+    let (Some((ui, hidden, sandbox, shell_menu, quick_find, undo, redo)), Some(menu)) =
+        (state, Popup::new())
     else {
         return;
     };
@@ -526,6 +528,12 @@ pub fn main_menu() {
         "Chuột phải có mục của Windows",
         !sandbox,
         shell_menu && !sandbox,
+    );
+    menu.add_checked(
+        Command::QuickFind,
+        "Tìm nhanh bằng QCsearch",
+        true,
+        quick_find,
     );
     menu.add_checked(Command::Sandbox, "Chế độ thử", true, sandbox);
     menu.add(Command::PickSandbox, "Chọn thư mục thử...", sandbox);

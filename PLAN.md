@@ -396,7 +396,7 @@ Sau 1.0, mỗi tính năng là một bản vừa: 1.1 kéo thả (thả nhầm l
 | Mẫu CI, script đo và chụp màn hình | `qcuninstall/.github`, `qcuninstall/scripts` | |
 | Bỏ dấu tiếng Việt | `qcsearch/crates/qc-core/src/text.rs` | `fold`, xử lý được cả chữ tổ hợp |
 | Bộ nhớ đệm có giới hạn | `qcsearch/crates/qc-ui/src/lru.rs` | Cho biểu tượng |
-| Tìm thư mục con (sau 1.0) | Dịch vụ QCsearch qua `\\.\pipe\QCsearch`, truy vấn có `path:` | Chỉ hỏi, không sửa QCsearch. Dịch vụ có 4 chỗ nối, nên nối khi cần rồi đóng ngay |
+| Tìm thư mục con (sau 1.0) | Dịch vụ QCsearch qua `\\.\pipe\QCsearch`, truy vấn có `path:` | Chỉ hỏi, không sửa QCsearch. Dịch vụ có 4 chỗ nối, nên nối khi cần rồi đóng ngay. Làm ở 1.8.0: `src/ask`, so kết quả với cách đi thư mục ở `tests/tim_nhanh.rs`, đo bằng `scripts/do-tim-kiem.ps1` |
 
 QCphoto ít thứ dùng lại: nó xóa file bằng `SHFileOperationW`, đời cũ hơn `IFileOperation`.
 
