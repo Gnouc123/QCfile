@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{App, preview};
+use super::{App, mark_busy, preview};
 use crate::{
     model::{history::Tab, place},
     ops::Job,
@@ -167,6 +167,9 @@ impl App {
     /// Giao việc cho luồng thao tác. Trả về số thứ tự của việc, so với `App::finished`.
     pub fn submit(&mut self, job: Job, clipboard: u32) -> u64 {
         self.busy += 1;
+        if self.busy == 1 {
+            mark_busy(self.ui.window, true);
+        }
         self.submitted += 1;
         self.say(if self.busy > 1 {
             "Đã xếp hàng, chờ việc trước xong."
