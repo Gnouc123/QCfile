@@ -61,8 +61,8 @@ commands! {
     Cut, Copy, Paste, Rename, Recycle, DeleteForever, Undo, Redo, NewFolder, Zip, Unzip,
     CopyPath, Properties, Pin, SelectAll, Stop,
     ShowHidden, Sandbox, PickSandbox, ShowJournal, ClearJournal, About,
-    OpenPlace, IconsSmall, IconsMedium, IconsLarge, IconsBigger, ShellMenu, IconsSmaller, QuickFind,
-    IconsGrid, IconsBigGrid, FindMenu, Preview, Restore, EmptyBin,
+    OpenPlace, IconsSmall, IconsMedium, IconsLarge, IconsBigger, ShellMenu, IconsSmaller,
+    IconsGrid, IconsBigGrid, FindMenu, Preview, Restore, EmptyBin, QuickFind,
 }
 
 fn is_down(key: VIRTUAL_KEY) -> bool {
