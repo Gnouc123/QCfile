@@ -165,10 +165,10 @@ try {
     Get-Process QCTaskManager | ForEach-Object { $null = $_.CloseMainWindow() }
     $null = $app.CloseMainWindow(); $null = $app.WaitForExit(8000)
 
-    # So với bản trước, mở xen kẽ, lấy số giữa.
+    # So với bản trước, mở xen kẽ, lấy số giữa. 14 lượt thì cùng một exe vẫn lệch nhau tới 9 ms.
     $old = Save-Release "QCfile" $Before "qcfile.exe"
     $all = @{ $old = @(); $new = @() }
-    foreach ($run in 0..14) {
+    foreach ($run in 0..60) {
         foreach ($file in $(if ($run % 2) { $old, $new } else { $new, $old })) {
             $watch = [Diagnostics.Stopwatch]::StartNew()
             $one = Open $file "`"$folder`""
@@ -177,15 +177,16 @@ try {
                 Start-Sleep -Milliseconds 1
             }
             $time = $watch.Elapsed.TotalMilliseconds
-            Start-Sleep -Milliseconds 700
-            $one.Refresh()
-            if ($run) { $all[$file] += [pscustomobject]@{ Time = $time; Memory = $one.PrivateMemorySize64 / 1MB } }
+            $memory = $null
+            if ($run -le 10) { Start-Sleep -Milliseconds 700; $one.Refresh(); $memory = $one.PrivateMemorySize64 / 1MB }
+            if ($run) { $all[$file] += [pscustomobject]@{ Time = $time; Memory = $memory } }
             $null = $one.CloseMainWindow(); $null = $one.WaitForExit(8000)
         }
     }
-    function Middle($File, $What) { $sorted = @($all[$File].$What | Sort-Object); [math]::Round($sorted[[int][math]::Floor($sorted.Count / 2)], 2) }
+    function Middle($File, $What) { $sorted = @($all[$File].$What | Where-Object { $null -ne $_ } | Sort-Object); [math]::Round($sorted[[int][math]::Floor($sorted.Count / 2)], 2) }
     $slower = (Middle $new Time) - (Middle $old Time); $heavier = (Middle $new Memory) - (Middle $old Memory)
     Write-Host "ĐO | mở tới khi có danh sách: $Before $(Middle $old Time) ms, bản này $(Middle $new Time) ms; RAM riêng: $(Middle $old Memory) MB, bản này $(Middle $new Memory) MB; exe $((Get-Item $old).Length / 1KB) KB, bản này $((Get-Item $new).Length / 1KB) KB"
+    foreach ($file in $old, $new) { Write-Host "ĐO | từng lượt mở (ms): $(($all[$file].Time | ForEach-Object { [math]::Round($_) }) -join ' ')" }
     Assert "Không chậm và không nặng hơn $Before" ($slower -le 5 -and $heavier -le 0.2) "chậm hơn $slower ms, nặng hơn $heavier MB"
 } finally {
     foreach ($process in $opened) { if (-not $process.HasExited) { $process.Kill() } }
