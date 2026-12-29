@@ -11,7 +11,7 @@ use std::{
 use qcfile::{
     model::rules::Rules,
     ops::{Ask, Choice, Conflict, Forever, Target, engine::Engine, gate, shell::Shell},
-    win::verbatim,
+    win::{holders::Holder, verbatim},
 };
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 
@@ -128,6 +128,9 @@ pub struct Answers {
     pub forever: bool,
     pub stop_progress: bool,
     pub asked: Vec<String>,
+    /// Trả lời khi file đang được mở; mặc định là Bỏ qua.
+    pub on_locked: Box<dyn FnMut() -> bool>,
+    pub holders: Vec<Holder>,
 }
 
 impl Answers {
@@ -137,6 +140,8 @@ impl Answers {
             forever: false,
             stop_progress: false,
             asked: Vec::new(),
+            on_locked: Box::new(|| false),
+            holders: Vec::new(),
         }
     }
 }
@@ -152,9 +157,11 @@ impl Ask for Answers {
             .push(format!("xóa hẳn {:?} {}", what.why, what.names.join(",")));
         self.forever
     }
-    fn locked(&mut self, names: &[String], apps: &[String]) -> bool {
-        self.asked.push(format!("đang mở {names:?} bởi {apps:?}"));
-        false
+    fn locked(&mut self, names: &[String], holders: &[Holder]) -> bool {
+        self.asked
+            .push(format!("đang mở {names:?} bởi {holders:?}"));
+        self.holders = holders.to_vec();
+        (self.on_locked)()
     }
     fn progress(&mut self, _: &str, _: u64, _: u64) -> bool {
         !self.stop_progress

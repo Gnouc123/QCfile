@@ -13,6 +13,8 @@ mod zip;
 
 use std::path::PathBuf;
 
+use crate::win::holders::Holder;
+
 /// Một mục đã chọn, chốt lúc người dùng bấm phím. Danh sách đổi sau đó không ảnh hưởng.
 #[derive(Clone, Debug)]
 pub struct Target {
@@ -110,7 +112,7 @@ pub trait Ask {
     fn conflict(&mut self, conflict: &Conflict) -> (Choice, bool);
     fn delete_forever(&mut self, what: &Forever) -> bool;
     /// File đang được app khác mở. Trả lời `true` là thử lại.
-    fn locked(&mut self, names: &[String], apps: &[String]) -> bool;
+    fn locked(&mut self, names: &[String], holders: &[Holder]) -> bool;
     /// Trả lời `false` là dừng.
     fn progress(&mut self, text: &str, done: u64, total: u64) -> bool;
 }

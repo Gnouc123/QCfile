@@ -24,8 +24,16 @@ impl Drop for Session {
     }
 }
 
-/// Tên các app, bỏ trùng. Không hỏi được thì trả về rỗng.
-pub fn holders(files: &[PathBuf]) -> Vec<String> {
+/// `created` là giờ tạo tiến trình, dạng FILETIME: số `pid` có thể được Windows dùng lại, cặp này thì không.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Holder {
+    pub name: String,
+    pub pid: u32,
+    pub created: u64,
+}
+
+/// Các app đang mở, xếp theo tên. Không hỏi được thì trả về rỗng.
+pub fn holders(files: &[PathBuf]) -> Vec<Holder> {
     let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
     let mut handle = 0;
     // SAFETY: `key` đủ chỗ theo tài liệu (CCH_RM_SESSION_KEY + 1).
@@ -54,9 +62,17 @@ pub fn holders(files: &[PathBuf]) -> Vec<String> {
         };
         if result == ERROR_SUCCESS {
             found.truncate(count as usize);
-            let mut apps: Vec<String> = found
+            let mut apps: Vec<Holder> = found
                 .iter()
-                .map(|app| from_wide(&app.strAppName).to_string_lossy().into_owned())
+                .map(|app| {
+                    let created = app.Process.ProcessStartTime;
+                    Holder {
+                        name: from_wide(&app.strAppName).to_string_lossy().into_owned(),
+                        pid: app.Process.dwProcessId,
+                        created: u64::from(created.dwHighDateTime) << 32
+                            | u64::from(created.dwLowDateTime),
+                    }
+                })
                 .collect();
             apps.sort();
             apps.dedup();

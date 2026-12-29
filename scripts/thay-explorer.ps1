@@ -22,6 +22,12 @@ public static class Te {
     // Đang hiện và không còn kiểu trong suốt.
     public static bool IsClear(IntPtr w) { return IsWindowVisible(w) && ((long)Style(w, -20) & 0x80000) == 0; }
     public static string Text(IntPtr w) { var b = new StringBuilder(4000); GetText(w, 13, (IntPtr)4000, b); return b.ToString(); }
+    // Không kèm danh sách: mã đầy đủ của chính file đó, như QCsearch.
+    public static int RevealOne(string file) {
+        int code = 0;
+        var t = new System.Threading.Thread(() => { CoInitializeEx(IntPtr.Zero, 2); code = SHOpenFolderAndSelectItems(Id(file), 0, null, 0); });
+        t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); t.Join(); return code;
+    }
     static IntPtr Id(string path) { IntPtr id; uint got; SHParseDisplayName(path, IntPtr.Zero, out id, 0, out got); return id; }
     // `full`: đưa mã đầy đủ thay vì mã con, như Chrome và Edge.
     public static int Reveal(string folder, string[] files, bool full = false) {
@@ -95,6 +101,9 @@ try {
     Check "Hiện lại thư mục đã mở thì dùng lại tab" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 5.bin"))) | Out-Null } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (5*" -and (Tabs) -eq $tabs -and (Explorers) -eq 0 }
     Check "Bấm liền file khác trong cùng thư mục" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 2.bin"))) | Out-Null } { (Status) -like "5 mục, đang chọn 1 (2*" -and (Tabs) -eq $tabs -and (Explorers) -eq 0 }
     Check "Hiện trong thư mục theo cách của Chrome, Edge" { [Te]::Reveal($two, @((Join-Path $two "b2.bin")), $true) | Out-Null } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (20*" -and (Explorers) -eq 0 }
+    Check "Hiện trong thư mục theo cách của QCsearch" { [Te]::RevealOne((Join-Path $one "Ảnh số 1.bin")) | Out-Null } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (1*" -and (Explorers) -eq 0 }
+    Stop-App
+    Check "Theo cách của QCsearch khi QCfile chưa mở" { [Te]::RevealOne((Join-Path $two "b3.bin")) | Out-Null } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (30*" -and (Explorers) -eq 0 }
     Stop-App
     Check "Theo cách của Chrome, Edge khi QCfile chưa mở" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 4.bin")), $true) | Out-Null } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (4*" -and (Explorers) -eq 0 }
     Check "Mở This PC như bấm đúp trên màn hình nền" { Verb "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}" } { (Title) -like "This PC*" -and (Explorers) -eq 0 }

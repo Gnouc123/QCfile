@@ -7,7 +7,10 @@ use std::{
     thread,
 };
 
-use windows::Win32::Foundation::E_ABORT;
+use windows::{
+    Win32::Foundation::{E_ABORT, E_ACCESSDENIED},
+    core::HRESULT,
+};
 
 use super::{
     Ask, Forever, Job, Report, Target, Why, bin, gate, many,
@@ -29,6 +32,12 @@ pub struct Engine<A: Ask> {
 }
 
 pub(super) const DONE: &str = "XONG";
+
+/// Lý do không đổi tên được. `code` bằng 0 là do app từ chối, chưa nhờ tới Windows.
+struct Failure {
+    reason: String,
+    code: HRESULT,
+}
 
 /// Kết quả xóa của từng mục.
 pub(super) struct Recycled {
@@ -112,14 +121,21 @@ impl<A: Ask> Engine<A> {
         if let Some(reason) = names::problem(name) {
             return refused(FAIL, reason.into());
         }
-        let from = match gate::change(&self.rules, &target.path) {
-            Ok(path) => path,
-            Err(reason) => return refused(FAIL, reason),
+        let (from, result) = loop {
+            // Hộp hỏi có thể mở lâu: mỗi lần thử lại đều kiểm tra lại từ đầu.
+            let from = match gate::change(&self.rules, &target.path) {
+                Ok(path) => path,
+                Err(reason) => return refused(FAIL, reason),
+            };
+            if from.file_name().is_some_and(|old| old == name) {
+                return Report::default();
+            }
+            match self.try_rename(&from, name) {
+                Err(failure) if self.is_worth_retrying(&from, failure.code) => {}
+                result => break (from, result),
+            }
         };
-        if from.file_name().is_some_and(|old| old == name) {
-            return Report::default();
-        }
-        match self.rename_to(&from, name) {
+        match result {
             Ok(to) => {
                 self.history.add(
                     "đổi tên",
@@ -134,26 +150,54 @@ impl<A: Ask> Engine<A> {
                     ..Default::default()
                 }
             }
-            Err(reason) => refused(FAIL, reason),
+            Err(failure) => refused(FAIL, failure.reason),
         }
+    }
+
+    /// Đổi tên hỏng vì app khác đang giữ mục này: hỏi người dùng có thử lại không.
+    fn is_worth_retrying(&mut self, path: &Path, code: HRESULT) -> bool {
+        // Thư mục có file đang mở bên trong thì Windows chỉ báo thiếu quyền.
+        let may_hold_open = code == E_ACCESSDENIED
+            && fs::symlink_metadata(verbatim(path)).is_ok_and(|info| info.is_dir());
+        if !is_locked(code) && !may_hold_open {
+            return false;
+        }
+        let apps = holders(&files_in(&[path.to_owned()]));
+        (is_locked(code) || !apps.is_empty()) && self.ask.locked(&[name_of(path)], &apps)
     }
 
     /// Đổi tên có ghi nhật ký. Tên đã có thì báo lỗi.
     pub(super) fn rename_to(&mut self, from: &Path, name: &str) -> Result<PathBuf, String> {
-        let parent = from.parent().ok_or("Không sửa được gốc của ổ đĩa.")?;
+        self.try_rename(from, name)
+            .map_err(|failure| failure.reason)
+    }
+
+    fn try_rename(&mut self, from: &Path, name: &str) -> Result<PathBuf, Failure> {
+        let refuse = |reason: String| Failure {
+            reason,
+            code: HRESULT(0),
+        };
+        let parent = from
+            .parent()
+            .ok_or_else(|| refuse("Không sửa được gốc của ổ đĩa.".into()))?;
         let to = parent.join(name);
         let only_case = from
             .file_name()
             .is_some_and(|old| old.to_string_lossy().to_lowercase() == name.to_lowercase());
         if !only_case && exists(&to) {
-            return Err(format!("Đã có {name} ở đây."));
+            return Err(refuse(format!("Đã có {name} ở đây.")));
         }
         let journal = Journal::start("Đổi tên", &[(from.to_owned(), to.clone())]);
         // Tên đích đã có thì Windows báo lỗi, không ghi đè; chỉ đổi chữ hoa thường thì được.
         let result = rename(from, &to)
             .map(|()| to.clone())
-            .map_err(|error| explain(error.code()));
-        let state = result.as_ref().err().cloned().unwrap_or(DONE.into());
+            .map_err(|error| Failure {
+                reason: explain(error.code()),
+                code: error.code(),
+            });
+        let state = result
+            .as_ref()
+            .map_or_else(|failure| failure.reason.clone(), |_| DONE.into());
         let end = result.as_ref().unwrap_or(&to).clone();
         journal.end("Đổi tên", &[(from.to_owned(), end, state)]);
         result
