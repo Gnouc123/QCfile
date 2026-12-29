@@ -1,17 +1,17 @@
 //! Hộp thoại. Nút chọn sẵn luôn là nút không làm mất file.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, process};
 
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, S_OK, WPARAM},
+        Foundation::{HWND, LPARAM, S_FALSE, S_OK, WPARAM},
         System::Com::{CLSCTX_ALL, CoCreateInstance},
         UI::{
             Controls::{
                 TASKDIALOG_BUTTON, TASKDIALOG_FLAGS, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0,
                 TD_WARNING_ICON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW,
-                TDF_SIZE_TO_CONTENT, TDF_USE_COMMAND_LINKS, TDM_ENABLE_BUTTON, TDN_CREATED,
-                TDN_VERIFICATION_CLICKED, TaskDialogIndirect,
+                TDF_SIZE_TO_CONTENT, TDF_USE_COMMAND_LINKS, TDM_ENABLE_BUTTON, TDN_BUTTON_CLICKED,
+                TDN_CREATED, TDN_VERIFICATION_CLICKED, TaskDialogIndirect,
             },
             Shell::{FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog},
             WindowsAndMessaging::SendMessageW,
@@ -24,7 +24,7 @@ use super::worker::Owner;
 use crate::{
     model::format,
     ops::{Ask, Choice, Conflict, Forever, Side, Why},
-    win::{date, item_path},
+    win::{date, holders::Holder, item_path, task_manager},
 };
 
 const CANCEL: i32 = 2;
@@ -40,6 +40,8 @@ pub struct Dialog<'a> {
     pub check: Option<&'a str>,
     /// Nút này chỉ bấm được khi đã đánh dấu ô.
     pub needs_check: Option<usize>,
+    /// Bấm nút này thì chạy hàm, hộp vẫn mở.
+    pub stays: Option<(usize, &'a dyn Fn())>,
     pub is_warning: bool,
 }
 
@@ -52,9 +54,16 @@ impl Default for Dialog<'_> {
             default: 0,
             check: None,
             needs_check: None,
+            stays: None,
             is_warning: false,
         }
     }
+}
+
+/// Phần của `Dialog` mà hàm gọi lại cần, sống tới khi hộp đóng.
+struct Reaction<'a> {
+    needs_check: Option<usize>,
+    stays: Option<(usize, &'a dyn Fn())>,
 }
 
 extern "system" fn callback(
@@ -62,10 +71,23 @@ extern "system" fn callback(
     message: u32,
     wparam: WPARAM,
     _: LPARAM,
-    button: isize,
+    data: isize,
 ) -> HRESULT {
+    // SAFETY: `data` trỏ tới `Reaction` trong `Dialog::show`, còn sống tới khi hộp đóng.
+    let reaction = unsafe { &*(data as *const Reaction) };
+    if message == TDN_BUTTON_CLICKED.0 as u32 {
+        return match reaction.stays {
+            Some((index, run)) if wparam.0 == FIRST as usize + index => {
+                run();
+                S_FALSE
+            }
+            _ => S_OK,
+        };
+    }
+    let Some(button) = reaction.needs_check else {
+        return S_OK;
+    };
     let enabled = match message {
-        _ if button == 0 => return S_OK,
         m if m == TDN_CREATED.0 as u32 => 0,
         m if m == TDN_VERIFICATION_CLICKED.0 as u32 => wparam.0 as isize,
         _ => return S_OK,
@@ -75,7 +97,7 @@ extern "system" fn callback(
         SendMessageW(
             window,
             TDM_ENABLE_BUTTON.0 as u32,
-            Some(WPARAM(button as usize)),
+            Some(WPARAM(FIRST as usize + button)),
             Some(LPARAM(enabled)),
         );
     }
@@ -107,6 +129,10 @@ impl Dialog<'_> {
         if as_links {
             flags |= TDF_USE_COMMAND_LINKS;
         }
+        let reaction = Reaction {
+            needs_check: self.needs_check,
+            stays: self.stays,
+        };
         let config = TASKDIALOGCONFIG {
             cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
             hwndParent: owner,
@@ -128,14 +154,12 @@ impl Dialog<'_> {
                 .as_ref()
                 .map_or(PCWSTR::null(), |check| PCWSTR(check.as_ptr())),
             pfCallback: Some(callback),
-            lpCallbackData: self
-                .needs_check
-                .map_or(0, |index| FIRST as isize + index as isize),
+            lpCallbackData: &raw const reaction as isize,
             ..Default::default()
         };
         let mut pressed = CANCEL;
         let mut checked = BOOL(0);
-        // SAFETY: mọi chuỗi và mảng trong `config` sống tới hết lời gọi.
+        // SAFETY: mọi chuỗi, mảng và `reaction` trong `config` sống tới hết lời gọi.
         let shown =
             unsafe { TaskDialogIndirect(&config, Some(&mut pressed), None, Some(&mut checked)) };
         let index = usize::try_from(pressed - FIRST).ok();
@@ -281,12 +305,15 @@ impl Ask for Owner {
             default: 1,
             check: many.then_some(&check),
             needs_check: many.then_some(0),
+            stays: None,
             is_warning: true,
         };
         dialog.show(self.window()).0 == Some(0)
     }
 
-    fn locked(&mut self, names: &[String], apps: &[String]) -> bool {
+    fn locked(&mut self, names: &[String], holders: &[Holder]) -> bool {
+        let mut apps: Vec<&str> = holders.iter().map(|app| app.name.as_str()).collect();
+        apps.dedup();
         let mut text = if apps.is_empty() {
             "Hãy đóng app đang mở file rồi bấm Thử lại.\n\n".to_owned()
         } else {
@@ -301,11 +328,22 @@ impl Ask for Owner {
         if names.len() > 5 {
             text += &format!("...và {} mục khác", names.len() - 5);
         }
+        // Xem app đầu tiên; đóng nó mà còn app khác giữ thì hộp hiện lại với app đó.
+        let other = holders.iter().find(|app| app.pid != process::id());
+        let other = other.filter(|_| task_manager::find().is_some());
+        let look = || {
+            // Tìm lại lúc bấm: QCTaskManager có thể vừa được mở hoặc vừa đóng.
+            if let (Some(place), Some(app)) = (task_manager::find(), other) {
+                task_manager::show(&place, app);
+            }
+        };
+        let buttons = ["Thử lại", "Bỏ qua", "Xem trong QCTaskManager"];
         let dialog = Dialog {
             title: "Có mục đang được app khác mở",
             text: text.trim_end(),
-            buttons: &["Thử lại", "Bỏ qua"],
+            buttons: &buttons[..if other.is_some() { 3 } else { 2 }],
             default: 1,
+            stays: other.is_some().then_some((2, &look)),
             ..Default::default()
         };
         dialog.show(self.window()).0 == Some(0)

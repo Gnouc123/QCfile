@@ -6,10 +6,10 @@ mod chung;
 use std::{
     collections::HashSet,
     fs,
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     os::windows::fs::OpenOptionsExt,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Child, Command, Stdio},
     sync::{atomic::AtomicBool, mpsc},
     time::{Duration, Instant},
 };
@@ -266,6 +266,96 @@ fn file_dang_mo() {
         app.ask.asked
     );
     drop(hold);
+}
+
+/// Tiến trình khác giữ file tới khi đầu vào của nó đóng lại. Kèm giờ tạo theo Windows.
+fn hold(file: &Path) -> (Child, u64) {
+    let script = format!(
+        "$f=[IO.File]::Open('{}','Open','Read','Read'); \
+         [Console]::WriteLine((Get-Process -Id $PID).StartTime.ToFileTimeUtc()); \
+         [void][Console]::In.ReadLine(); $f.Dispose()",
+        file.display()
+    );
+    let mut child = Command::new("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut created = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut created)
+        .unwrap();
+    (child, created.trim().parse().unwrap())
+}
+
+fn release(mut child: Child) {
+    drop(child.stdin.take());
+    assert!(child.wait().unwrap().success());
+}
+
+/// Đổi tên `item` khi `file` đang bị tiến trình khác giữ: bấm Bỏ qua, rồi bấm Thử lại sau khi nhả.
+fn rename_held(lab: &Lab, item: &Path, file: &Path) {
+    let before = lab.list();
+    let (child, created) = hold(file);
+    let pid = child.id();
+    let mut app = lab.engine(keep());
+    let report = app.run(Job::Rename(target(item), "moi".into()));
+    assert_eq!(report.problems.len(), 1, "{report:?}");
+    assert_eq!(app.ask.asked.len(), 1, "{:?}", app.ask.asked);
+    assert_eq!(lab.list(), before);
+    let mut child = Some(child);
+    app.ask.asked.clear();
+    app.ask.on_locked = Box::new(move || {
+        release(child.take().expect("hỏi hai lần"));
+        true
+    });
+    ok(app.run(Job::Rename(target(item), "moi".into())));
+    assert_eq!(app.ask.asked.len(), 1, "{:?}", app.ask.asked);
+    let [holder] = &app.ask.holders[..] else {
+        panic!("{:?}", app.ask.holders);
+    };
+    assert_eq!((holder.pid, holder.created), (pid, created), "{holder:?}");
+    assert!(!item.exists() && lab.at("moi").exists());
+    ok(app.run(Job::Undo));
+    assert_eq!(lab.list(), before);
+}
+
+#[test]
+#[ignore = "chỉ chạy trên máy ảo"]
+fn doi_ten_file_dang_mo() {
+    let lab = Lab::new("doi-ten-dang-mo");
+    let file = lab.file("mo.txt", "a");
+    rename_held(&lab, &file, &file);
+}
+
+#[test]
+#[ignore = "chỉ chạy trên máy ảo"]
+fn doi_ten_thu_muc_co_file_dang_mo() {
+    let lab = Lab::new("doi-ten-thu-muc");
+    let file = lab.file(r"Kho\Con\mo.txt", "a");
+    lab.file(r"Kho\khac.txt", "b");
+    rename_held(&lab, &lab.at("Kho"), &file);
+}
+
+/// Mục biến mất trong lúc hộp hỏi đang mở: báo lỗi, không đụng gì khác.
+#[test]
+#[ignore = "chỉ chạy trên máy ảo"]
+fn doi_ten_khi_muc_da_mat() {
+    let lab = Lab::new("doi-ten-da-mat");
+    let file = lab.file("mo.txt", "a");
+    let (child, _) = hold(&file);
+    let (mut child, gone) = (Some(child), file.clone());
+    let mut app = lab.engine(keep());
+    app.ask.on_locked = Box::new(move || {
+        release(child.take().expect("hỏi hai lần"));
+        fs::rename(&gone, gone.with_file_name("cho-khac.txt")).unwrap();
+        true
+    });
+    let report = app.run(Job::Rename(target(&file), "moi.txt".into()));
+    assert_eq!(report.problems.len(), 1, "{report:?}");
+    assert_eq!(read(lab.at("cho-khac.txt")).as_deref(), Some("a"));
+    assert!(!lab.at("moi.txt").exists());
 }
 
 #[test]

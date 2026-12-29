@@ -1,6 +1,7 @@
 //! Bọc mỏng các hàm Windows dùng ở nhiều nơi. Không hàm nào ở đây sửa ổ đĩa.
 
 pub mod holders;
+pub mod task_manager;
 pub mod volume;
 
 use std::{

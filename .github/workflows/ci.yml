@@ -107,6 +107,13 @@ jobs:
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           ./scripts/thay-explorer.ps1
+      - name: Hộp "đang được app khác mở" với QCTaskManager thật, so tốc độ mở với bản trước
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: powershell
+        env:
+          QCFILE_MAY_AO: "1"
+        run: ./scripts/app-giu-file.ps1
       - name: Đo tốc độ tìm, so với bản đang phát hành (chỉ đọc)
         if: ${{ !cancelled() }}
         timeout-minutes: 8

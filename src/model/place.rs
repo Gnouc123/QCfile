@@ -104,7 +104,9 @@ pub fn asked_folder(command: &str) -> Option<String> {
         Some(quoted) => quoted.split_once('"')?,
         None => command.split_once(' ')?,
     };
-    if !program.to_ascii_lowercase().contains("explorer") {
+    // Chỉ xét tên file: app nằm trong thư mục có chữ "explorer" không phải Explorer.
+    let name = program.rsplit(['\\', '/']).next()?.to_ascii_lowercase();
+    if !matches!(name.as_str(), "explorer" | "explorer.exe") {
         return None;
     }
     let rest = rest.trim_start();
@@ -177,6 +179,10 @@ mod tests {
         );
         assert_eq!(asked_folder(r#"explorer.exe "/select,D:\a""#), None);
         assert_eq!(asked_folder(r"khac.exe D:\Kho"), None);
+        assert_eq!(
+            asked_folder(r#""D:\thay explorer\khac.exe" "D:\Kho""#),
+            None
+        );
         assert_eq!(asked(r"khac.exe /select,D:\Kho\a.txt"), None);
     }
 

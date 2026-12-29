@@ -1,5 +1,13 @@
 # Nhật ký thay đổi
 
+## 1.9.0
+
+- Đổi tên file hay thư mục đang được app khác mở: hiện hộp cho biết app nào đang giữ, đóng app đó rồi bấm Thử lại là xong. Trước đây chỉ báo lỗi. Xóa vào Thùng rác đã có hộp này từ trước.
+- Máy có QCTaskManager thì hộp đó có thêm nút `Xem trong QCTaskManager`: mở app đó lên và chọn sẵn dòng của app đang giữ file. Không app nào bị tự đóng. Cần QCTaskManager từ bản 1.2; bản cũ hơn chỉ được mở lên.
+- Mở thư mục chứa file từ QCsearch: QCfile chọn sẵn đúng file, trước đó có máy chỉ mở thư mục.
+
+Đang bật `Thay Explorer.cmd`: mở `Tra ve Explorer.cmd`, thay `qcfile.exe`, rồi mở `Thay Explorer.cmd`.
+
 ## 1.8.0
 
 - Máy có QCsearch đang chạy thì gõ vào ô tìm sẽ lấy kết quả trong thư mục con từ QCsearch, không phải dò từng thư mục. Dòng dưới cùng khi đó ghi `(QCsearch)`.
