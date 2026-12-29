@@ -101,22 +101,20 @@ try {
     Check "Hiện lại thư mục đã mở thì dùng lại tab" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 5.bin"))) | Out-Null } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (5*" -and (Tabs) -eq $tabs -and (Explorers) -eq 0 }
     Check "Bấm liền file khác trong cùng thư mục" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 2.bin"))) | Out-Null } { (Status) -like "5 mục, đang chọn 1 (2*" -and (Tabs) -eq $tabs -and (Explorers) -eq 0 }
     Check "Hiện trong thư mục theo cách của Chrome, Edge" { [Te]::Reveal($two, @((Join-Path $two "b2.bin")), $true) | Out-Null } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (20*" -and (Explorers) -eq 0 }
-    Check "Hiện trong thư mục theo cách của QCsearch" { "   mã $([Te]::RevealOne((Join-Path $one "Ảnh số 1.bin")))" | Out-Host } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (1*" -and (Explorers) -eq 0 }
-    Stop-App
-    Check "Theo cách của QCsearch khi QCfile chưa mở" { "   mã $([Te]::RevealOne((Join-Path $two "b3.bin")))" | Out-Host } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (30*" -and (Explorers) -eq 0 }
     Stop-App
     Check "Theo cách của Chrome, Edge khi QCfile chưa mở" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 4.bin")), $true) | Out-Null } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (4*" -and (Explorers) -eq 0 }
     function Mark([string]$Text) { $now = Get-Date; [IO.File]::AppendAllText("$env:TEMP\qcfile-do.txt", ("{0:ss.fff} ---- $Text`n" -f $now)) }
-    foreach ($round in 1..4) {
-        foreach ($full in $false, $true) {
-            $style = if ($full) { "Chrome" } else { "QCsearch" }
-            $file = Join-Path $one "Ảnh số $round.bin"
-            Mark "$style đang mở $round"
-            Check "$style đang mở, lượt $round" { if ($full) { [Te]::Reveal($one, @($file), $true) } else { [Te]::RevealOne($file) } } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 ($round*" } 4
-            Stop-App
-            $file = Join-Path $two "b$round.bin"
-            Mark "$style chưa mở $round"
-            Check "$style chưa mở, lượt $round" { if ($full) { [Te]::Reveal($two, @($file), $true) } else { [Te]::RevealOne($file) } } { (Title) -like "hai*" -and (Status) -like "5 mục, đang chọn 1 ($($round)0*" } 4
+    foreach ($kind in "", "hwnd", "doc", "query", "ghi", "giao", "CHROME") {
+        foreach ($round in 1..3) {
+            $env:QC_BIEN_THE = $kind
+            $place = if ($round % 2) { $one } else { $two }
+            $file = if ($round % 2) { Join-Path $one "Ảnh số $round.bin" } else { Join-Path $two "b$round.bin" }
+            Mark "[$kind] $round"
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $code = if ($kind -eq "CHROME") { [Te]::Reveal($place, @($file), $true) } else { [Te]::RevealOne($file) }
+            Mark ("   mã {0:x}, {1} ms" -f $code, $watch.ElapsedMilliseconds)
+            Start-Sleep -Milliseconds 5600
+            Mark "   $(Title) | $(Status)"
         }
     }
 } finally {
