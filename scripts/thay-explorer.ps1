@@ -104,7 +104,7 @@ try {
     Check "Hiện trong thư mục theo cách của QCsearch" { "   mã $([Te]::RevealOne((Join-Path $one "Ảnh số 1.bin")))" | Out-Host } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (1*" -and (Explorers) -eq 0 }
     Stop-App
     Check "Theo cách của QCsearch khi QCfile chưa mở" { "   mã $([Te]::RevealOne((Join-Path $two "b3.bin")))" | Out-Host } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (30*" -and (Explorers) -eq 0 }
-    # Lời gọi này hay lỡ lần ghi tên đầu, một lần đạt chưa đủ để tin.
+    # Máy ảo nào có hai mã cho một thư mục thì lời gọi này đi đường ghi tên lại (xem `AGAIN` ở opener.rs).
     foreach ($n in 1..5) {
         Check "QCsearch bấm liền, lượt $n" { "   mã $([Te]::RevealOne((Join-Path $one "Ảnh số $n.bin")))" | Out-Host } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 ($n*" -and (Explorers) -eq 0 }
         Stop-App

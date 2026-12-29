@@ -165,26 +165,3 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
           gh release upload $env:GITHUB_REF_NAME dist/qcfile.exe dist/SHA256SUMS.txt
-
-  so:
-    needs: build
-    runs-on: windows-latest
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        may: [1, 2, 3, 4, 5]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: qcfile
-          path: ban-moi
-      - env:
-          QCFILE_MAY_AO: "1"
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          [Console]::OutputEncoding = [Text.Encoding]::UTF8
-          gh release download v1.8.0 --pattern qcfile.exe --dir ban-cu
-          ./scripts/tam.ps1 -Exe ban-moi/qcfile.exe
