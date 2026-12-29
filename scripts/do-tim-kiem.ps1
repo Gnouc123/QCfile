@@ -59,21 +59,21 @@ public static class Do {
             if (names[i].Contains(word)) { count++; if (depths[i] == 1) isNear = true; }
         return count;
     }
-    /// Các chữ chỉ có trong 2 tới 150 mục, đều nằm sâu.
+    /// Các chữ có trong 1 tới 150 mục, không mục nào nằm ngay ngoài cùng. Ưu tiên mục nằm sâu.
     public static string[] Words(int wanted) {
         var found = new List<string>();
-        for (int step = 1; step < 4000 && found.Count < wanted; step++) {
-            int at = (int)((long)names.Count * step * 7919 % names.Count + step * 104729L % names.Count) % names.Count;
-            if (depths[at] < 4) continue;
-            string word = Path.GetFileNameWithoutExtension(names[at]);
-            if (word.Length < 6 || word.Length > 24 || found.Contains(word)) continue;
-            bool isPlain = true;
-            foreach (char c in word) isPlain &= c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_';
-            bool isNear;
-            if (!isPlain) continue;
-            int count = Count(word, out isNear);
-            if (count >= 2 && count <= 150 && !isNear) found.Add(word);
-        }
+        for (int least = 4; least >= 2 && found.Count == 0; least--)
+            for (int step = 1; step < 3000 && found.Count < wanted; step++) {
+                int at = (int)(step * 104729L % names.Count);
+                if (depths[at] < least) continue;
+                // Một đoạn chữ không dấu trong tên, tối đa 12 chữ.
+                foreach (var part in System.Text.RegularExpressions.Regex.Matches(names[at], "[a-z0-9_-]{5,12}")) {
+                    string word = part.ToString(); bool isNear;
+                    if (found.Contains(word)) continue;
+                    int count = Count(word, out isNear);
+                    if (count >= 1 && count <= 150 && !isNear) { found.Add(word); break; }
+                }
+            }
         return found.ToArray();
     }
 }
