@@ -101,24 +101,70 @@ try {
     Check "Hiện lại thư mục đã mở thì dùng lại tab" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 5.bin"))) | Out-Null } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (5*" -and (Tabs) -eq $tabs -and (Explorers) -eq 0 }
     Check "Bấm liền file khác trong cùng thư mục" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 2.bin"))) | Out-Null } { (Status) -like "5 mục, đang chọn 1 (2*" -and (Tabs) -eq $tabs -and (Explorers) -eq 0 }
     Check "Hiện trong thư mục theo cách của Chrome, Edge" { [Te]::Reveal($two, @((Join-Path $two "b2.bin")), $true) | Out-Null } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (20*" -and (Explorers) -eq 0 }
+    Check "Hiện trong thư mục theo cách của QCsearch" { "   mã $([Te]::RevealOne((Join-Path $one "Ảnh số 1.bin")))" | Out-Host } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (1*" -and (Explorers) -eq 0 }
+    Stop-App
+    Check "Theo cách của QCsearch khi QCfile chưa mở" { "   mã $([Te]::RevealOne((Join-Path $two "b3.bin")))" | Out-Host } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (30*" -and (Explorers) -eq 0 }
+    # Lời gọi này hay lỡ lần ghi tên đầu, một lần đạt chưa đủ để tin.
+    foreach ($n in 1..5) {
+        Check "QCsearch bấm liền, lượt $n" { "   mã $([Te]::RevealOne((Join-Path $one "Ảnh số $n.bin")))" | Out-Host } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 ($n*" -and (Explorers) -eq 0 }
+        Stop-App
+        Check "QCsearch gọi khi QCfile chưa mở, lượt $n" { "   mã $([Te]::RevealOne((Join-Path $two "b$n.bin")))" | Out-Host } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 ($($n)0*" -and (Explorers) -eq 0 }
+    }
     Stop-App
     Check "Theo cách của Chrome, Edge khi QCfile chưa mở" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 4.bin")), $true) | Out-Null } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (4*" -and (Explorers) -eq 0 }
-    function Mark([string]$Text) { $now = Get-Date; [IO.File]::AppendAllText("$env:TEMP\qcfile-do.txt", ("{0:ss.fff} ---- $Text`n" -f $now)) }
-    foreach ($kind in "", "hwnd", "doc", "query", "ghi", "giao", "CHROME") {
-        foreach ($round in 1..3) {
-            $env:QC_BIEN_THE = $kind
-            $place = if ($round % 2) { $one } else { $two }
-            $file = if ($round % 2) { Join-Path $one "Ảnh số $round.bin" } else { Join-Path $two "b$round.bin" }
-            Mark "[$kind] $round"
-            $watch = [Diagnostics.Stopwatch]::StartNew()
-            $code = if ($kind -eq "CHROME") { [Te]::Reveal($place, @($file), $true) } else { [Te]::RevealOne($file) }
-            Mark ("   mã {0:x}, {1} ms" -f $code, $watch.ElapsedMilliseconds)
-            Start-Sleep -Milliseconds 5600
-            Mark "   $(Title) | $(Status)"
-        }
+    Check "Mở This PC như bấm đúp trên màn hình nền" { Verb "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}" } { (Title) -like "This PC*" -and (Explorers) -eq 0 }
+    Check "Mở Thùng rác như bấm đúp trên màn hình nền" { Verb "::{645FF040-5081-101B-9F08-00AA002F954E}" } { (Title) -like "Thùng rác*" -and (Explorers) -eq 0 }
+    Check "Lệnh start mở This PC" { Start-Process "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}" } { (Title) -like "This PC*" -and (Explorers) -eq 0 }
+    Check "Mở thư mục" { Start-Process $two } { (Title) -like "hai, có dấu phẩy*" -and (Explorers) -eq 0 }
+    Check "Mở ổ đĩa" { Start-Process "C:\" } { (Title) -like "C:*" -and (Explorers) -eq 0 }
+    Check "Tiến trình phụ tự thoát, chỉ còn cửa sổ chính" { } { (Apps).Count -eq 1 }
+    Check "Mở lại ngay lúc app đang thoát" { [Te]::PostMessageW((Main), 0x10, [IntPtr]0, [IntPtr]0) | Out-Null; Start-Process $one } { (Title) -like "Thư mục Một*" }
+    Start-Sleep -Seconds 6
+    # App gọi thẳng explorer.exe: tiến trình canh chuyển sang QCfile.
+    $front = { [Te]::GetForegroundWindow() -eq (Main) -and (Explorers) -eq 0 }
+    function Pick([string]$Path) { Start-Process explorer.exe "/select,`"$Path`"" }
+    Check "explorer /select khi QCfile đang mở" { Pick (Join-Path $two "b3.bin") } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (30*" -and (& $front) }
+    # Gọi ngay lúc cửa sổ Explorer trước còn đang đóng: Explorer có thể bỏ qua lời gọi này.
+    $tabs = Tabs
+    Check "explorer /select file khác, dùng lại tab" { Pick (Join-Path $two "b1.bin") } { (Status) -like "5 mục, đang chọn 1 (10*" -and (Tabs) -eq $tabs -and (& $front) }
+    Stop-App
+    Check "explorer /select khi QCfile chưa mở" { Pick (Join-Path $one "Ảnh số 4.bin") } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (4*" -and (& $front) }
+    Start-Sleep -Seconds 2
+    Check "explorer /select trong thư mục 3000 file" { Pick (Join-Path $many "f2999.txt") } { (Title) -like "nhiều*" -and (Status) -like "3*000 mục, đang chọn 1 *" -and (& $front) }
+    Start-Sleep -Seconds 2
+    Check "explorer với dấu nháy quanh cả /select" { Start-Process explorer.exe "`"/select,$(Join-Path $one 'Ảnh số 2.bin')`"" } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (2*" -and (& $front) }
+    Start-Sleep -Seconds 2
+    Check "explorer mở thư mục" { Start-Process explorer.exe "`"$two`"" } { (Title) -like "hai, có dấu phẩy*" -and (Status) -eq "5 mục" -and (& $front) }
+    Check "explorer mở This PC" { Start-Process explorer.exe "shell:MyComputerFolder" } { (Title) -like "This PC*" -and (& $front) }
+    Stop-App
+    Check "Ba lần gọi liền nhau khi QCfile chưa mở" { Pick (Join-Path $one "Ảnh số 1.bin"); Pick (Join-Path $two "b2.bin"); Pick (Join-Path $many "f0001.txt") } { (Tabs) -ge 3 -and (Explorers) -eq 0 -and (Apps).Count -eq 1 } 20
+    # Phiên cũ mở lại đã có sẵn từ 3 tab, nên bài trên có thể đạt khi hai lần gọi sau còn đang tới.
+    Start-Sleep -Seconds 3
+    Check "explorer mở This PC lần nữa" { Start-Process explorer.exe "shell:MyComputerFolder" } { (Title) -like "This PC*" -and (& $front) }
+    # Nơi QCfile không mở được: cửa sổ Explorer phải còn và hiện rõ như thường.
+    foreach ($place in @("shell:ControlPanelFolder"), @("`"$zip`""), @("shell:::{679F85CB-0220-4080-B29B-5540CC05AAB6}")) {
+        Check "Trả lại cửa sổ Explorer: $place" { Start-Process explorer.exe $place; Start-Sleep -Seconds 3 } { (Explorers) -eq 1 -and (Shown) -and (Title) -like "This PC*" }
+        Stop-Explorers
     }
+    $watcher = Watcher
+    if ($watcher.Count -ne 1) { $failed += "Có $($watcher.Count) tiến trình canh" }
+    Start-Sleep -Seconds 1
+    $watcher[0].Refresh(); $cpu = $watcher[0].TotalProcessorTime.TotalMilliseconds; Start-Sleep -Seconds 5; $watcher[0].Refresh()
+    "ĐO | tiến trình canh: $($watcher[0].TotalProcessorTime.TotalMilliseconds - $cpu) ms CPU trong 5 giây rảnh, cả bài thử $($watcher[0].TotalProcessorTime.TotalMilliseconds) ms; RAM riêng $([math]::Round($watcher[0].PrivateMemorySize64 / 1MB, 1)) MB, đang chiếm $([math]::Round($watcher[0].WorkingSet64 / 1MB, 1)) MB" | Out-Host
+    # Explorer chết rồi chạy lại thì vẫn chuyển được.
+    Get-Process explorer | Stop-Process -Force; Start-Sleep -Seconds 4
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 5 }
+    Check "Sau khi Explorer chạy lại" { Pick (Join-Path $two "b5.bin") } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (50*" -and (Explorers) -eq 0 } 20
+    Stop-App
+    & (Join-Path $home1 "Tra ve Explorer.cmd") /im
+    if ((Keys) -ne $before) { $failed += "Còn khóa sau khi trả về"; reg query HKCU\Software\Classes /s /f qcfile | Out-Host }
+    if (Run-Value) { $failed += "Còn lệnh tự chạy sau khi trả về" }
+    if (Get-Process qcfile -ErrorAction SilentlyContinue) { $failed += "Còn tiến trình sau khi trả về" }
+    Check "Trả về thì explorer /select ra Explorer" { Start-Process explorer.exe "/select,`"$(Join-Path $two 'b3.bin')`""; Start-Sleep -Seconds 3 } { (Explorers) -eq 1 -and (Shown) -and (Main) -eq [IntPtr]::Zero }
+    Stop-Explorers
+    Check "Trả về thì Explorer hiện file" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 3.bin"))) | Out-Null } { (Explorers) -ge 1 -and (Main) -eq [IntPtr]::Zero } 20
+    Stop-Explorers
 } finally {
-    Get-Content "$env:TEMP\qcfile-do.txt" -Encoding utf8 | Select-Object -Last 700 | ForEach-Object { "DÒ | $_" } | Out-Host
     & (Join-Path $home1 "Tra ve Explorer.cmd") /im
     Get-Process qcfile -ErrorAction SilentlyContinue | Stop-Process -Force
 }

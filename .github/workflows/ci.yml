@@ -23,7 +23,6 @@ defaults:
 
 jobs:
   test:
-    if: false
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -50,7 +49,6 @@ jobs:
 
   # 500 chuỗi thao tác ngẫu nhiên, chia bốn máy cho nhanh.
   khong-mat-file:
-    if: false
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
@@ -79,7 +77,6 @@ jobs:
           if ($actual -ne $expected) { throw "Lệch phiên bản: $actual, $expected" }
           if ($env:GITHUB_REF -like "refs/tags/*" -and $env:GITHUB_REF -ne "refs/tags/v$expected") { throw "Tag lệch phiên bản" }
       - name: Bấm thử như người dùng và đo tốc độ (chỉ trên máy ảo này)
-        if: false
         timeout-minutes: 8
         env:
           QCFILE_MAY_AO: "1"
@@ -87,7 +84,7 @@ jobs:
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           ./scripts/bam-thu.ps1
       - name: Bấm thử hình thu nhỏ, xem trước, cây thư mục, Thùng rác, đổi tên nhiều, cột, tìm
-        if: false
+        if: ${{ !cancelled() }}
         timeout-minutes: 5
         env:
           QCFILE_MAY_AO: "1"
@@ -95,7 +92,7 @@ jobs:
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           ./scripts/tinh-nang.ps1
       - name: Kéo thả bằng chuột thật (chỉ trên máy ảo này)
-        if: false
+        if: ${{ !cancelled() }}
         timeout-minutes: 5
         env:
           QCFILE_MAY_AO: "1"
@@ -111,14 +108,14 @@ jobs:
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           ./scripts/thay-explorer.ps1
       - name: Hộp "đang được app khác mở" với QCTaskManager thật, so tốc độ mở với bản trước
-        if: false
+        if: ${{ !cancelled() }}
         timeout-minutes: 6
         shell: powershell
         env:
           QCFILE_MAY_AO: "1"
         run: ./scripts/app-giu-file.ps1
       - name: Đo tốc độ tìm, so với bản đang phát hành (chỉ đọc)
-        if: false
+        if: ${{ !cancelled() }}
         timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}

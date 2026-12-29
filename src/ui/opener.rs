@@ -59,18 +59,14 @@ pub const SWITCH: &str = "--mo";
 const PATIENCE: Duration = Duration::from_secs(5);
 /// Chọn nhiều file là nhiều lời gọi liền nhau: chờ yên chừng này rồi mới chuyển đi.
 const QUIET: Duration = Duration::from_millis(150);
-
-static NOTES: std::sync::Mutex<Vec<(Duration, String)>> = std::sync::Mutex::new(Vec::new());
-static BEGIN: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
-fn mem(text: impl Into<String>) {
-    let at = BEGIN.elapsed();
-    NOTES.lock().unwrap().push((at, text.into()));
-}
-fn slow(kind: &str) {
-    if env::var("QC_BIEN_THE").is_ok_and(|text| text == kind) {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
+/// Chưa ai bảo chọn gì thì ghi tên lại ở các mốc này. App gọi `SHOpenFolderAndSelectItems` không kèm
+/// danh sách file (QCsearch) hay lỡ lần ghi tên đầu, rồi đứng chờ lần sau tới 20 giây.
+const AGAIN: [Duration; 4] = [
+    Duration::from_millis(200),
+    Duration::from_millis(600),
+    Duration::from_millis(1400),
+    Duration::from_millis(3000),
+];
 
 thread_local! {
     // Đối tượng COM không được giữ dữ liệu của riêng một luồng, nên để ở đây.
@@ -83,7 +79,6 @@ thread_local! {
 
 pub fn run() -> Result<()> {
     let path = env::args_os().nth(2).and_then(|text| asked_path(&text));
-    mem("bắt đầu");
     // SAFETY: bật COM kiểu STA cho luồng này, giữ tới khi tiến trình thoát.
     let _ = unsafe { OleInitialize(None) };
     // Ghi tên trước khi mở, vì app kia chỉ chờ có hạn. Không ghi được thì vẫn mở thư mục như thường.
@@ -91,24 +86,14 @@ pub fn run() -> Result<()> {
         .as_deref()
         .filter(|path| !place::is_virtual(path))
         .and_then(|path| Listener::start(path).ok());
-    mem("ghi tên xong");
-    slow("giao");
     if !send_to_window(1, path.iter().map(PathBuf::as_path)) {
         let mut main = process::Command::new(env::current_exe()?);
         main.args(&path).spawn()?;
     }
-    mem("đã giao cửa sổ chính");
     let (Some(listener), Some(folder)) = (listener, path) else {
         return Ok(());
     };
     let items = listener.wait();
-    for (at, text) in NOTES.lock().unwrap().drain(..) {
-        super::note(format!("   {:.1} ms {text}", at.as_secs_f64() * 1000.0));
-    }
-    super::note(format!(
-        "opener [{}] gửi {items:?}",
-        env::var("QC_BIEN_THE").unwrap_or_default()
-    ));
     if items.is_empty() {
         return Ok(());
     }
@@ -157,6 +142,8 @@ impl Drop for Id {
 
 struct Listener {
     windows: IShellWindows,
+    view: IWebBrowserApp,
+    place: VARIANT,
     cookies: Vec<i32>,
 }
 
@@ -189,32 +176,56 @@ impl Listener {
             let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
             let mut listener = Self {
                 windows,
+                view,
+                place,
                 cookies: Vec::new(),
             };
-            mem("trước RegisterPending");
-            slow("ghi");
-            let list = listener.windows.clone();
-            let thread = GetCurrentThreadId() as i32;
-            let pending = list.RegisterPending(thread, &place, &VARIANT::default(), SWC_BROWSER)?;
-            listener.cookies.push(pending);
-            let cookie = list.Register(&view, window.0 as isize as i32, SWC_BROWSER)?;
-            // Hai lần ghi tên có thể nhập làm một.
-            if cookie != pending {
-                listener.cookies.push(cookie);
-            }
-            mem(format!("Register {pending} {cookie}"));
-            list.OnNavigate(cookie, &place)?;
+            listener.announce()?;
             Ok(listener)
         }
     }
 
-    fn wait(self) -> Vec<PathBuf> {
+    /// Ghi tên vào danh sách cửa sổ của Windows, bỏ lần ghi trước nếu có.
+    fn announce(&mut self) -> Result<()> {
+        self.withdraw();
+        // SAFETY: cửa sổ và các đối tượng còn sống, COM đã bật.
+        unsafe {
+            let thread = GetCurrentThreadId() as i32;
+            let pending = self.windows.RegisterPending(
+                thread,
+                &self.place,
+                &VARIANT::default(),
+                SWC_BROWSER,
+            )?;
+            self.cookies.push(pending);
+            let window = WINDOW.get().0 as isize as i32;
+            let cookie = self.windows.Register(&self.view, window, SWC_BROWSER)?;
+            // Hai lần ghi tên có thể nhập làm một.
+            if cookie != pending {
+                self.cookies.push(cookie);
+            }
+            self.windows.OnNavigate(cookie, &self.place)
+        }
+    }
+
+    fn withdraw(&mut self) {
+        for cookie in self.cookies.drain(..) {
+            // SAFETY: số do lần ghi tên trả về, gỡ đúng một lần.
+            let _ = unsafe { self.windows.Revoke(cookie) };
+        }
+    }
+
+    fn wait(mut self) -> Vec<PathBuf> {
         let start = Instant::now();
+        let mut again = AGAIN.iter().peekable();
         loop {
             pump(Duration::from_millis(30));
             match LAST.get() {
                 Some(last) if last.elapsed() >= QUIET => break,
                 None if start.elapsed() >= PATIENCE => break,
+                None if again.next_if(|time| start.elapsed() >= **time).is_some() => {
+                    let _ = self.announce();
+                }
                 _ => {}
             }
         }
@@ -224,10 +235,7 @@ impl Listener {
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        for cookie in self.cookies.drain(..) {
-            // SAFETY: số do lần ghi tên trả về, gỡ đúng một lần.
-            let _ = unsafe { self.windows.Revoke(cookie) };
-        }
+        self.withdraw();
     }
 }
 
@@ -246,12 +254,6 @@ impl IServiceProvider_Impl for View_Impl {
         kind: *const GUID,
         out: *mut *mut core::ffi::c_void,
     ) -> Result<()> {
-        mem(format!(
-            "QueryService {:?} {:?}",
-            unsafe { *_service },
-            unsafe { *kind }
-        ));
-        slow("query");
         if kind.is_null() || out.is_null() {
             return Err(E_POINTER.into());
         }
@@ -263,7 +265,6 @@ impl IServiceProvider_Impl for View_Impl {
 
 impl IOleWindow_Impl for View_Impl {
     fn GetWindow(&self) -> Result<HWND> {
-        mem("GetWindow");
         Ok(WINDOW.get())
     }
     fn ContextSensitiveHelp(&self, _: BOOL) -> Result<()> {
@@ -306,7 +307,6 @@ impl IShellView_Impl for View_Impl {
         Ok(())
     }
     fn SelectItem(&self, item: *const ITEMIDLIST, flags: u32) -> Result<()> {
-        mem(format!("SelectItem {flags:#x}"));
         // Lời gọi không kèm "chọn" là để bỏ chọn hoặc chỉ cuộn tới.
         if item.is_null() || flags & SVSI_SELECT.0 as u32 == 0 {
             return Ok(());
@@ -412,15 +412,12 @@ impl IWebBrowser_Impl for View_Impl {
         Ok(self.to_interface::<IWebBrowserApp>().into())
     }
     fn Document(&self) -> Result<IDispatch> {
-        mem("Document");
-        slow("doc");
         Ok(self.to_interface::<IWebBrowserApp>().into())
     }
     fn TopLevelContainer(&self) -> Result<VARIANT_BOOL> {
         Ok(true.into())
     }
     fn Type(&self) -> Result<BSTR> {
-        mem("Type(&sel");
         Ok("QCfile".into())
     }
     fn Left(&self) -> Result<i32> {
@@ -451,11 +448,9 @@ impl IWebBrowser_Impl for View_Impl {
         Ok(BSTR::new())
     }
     fn LocationURL(&self) -> Result<BSTR> {
-        mem("LocationU");
         Ok(BSTR::new())
     }
     fn Busy(&self) -> Result<VARIANT_BOOL> {
-        mem("Busy(&sel");
         Ok(false.into())
     }
 }
@@ -477,19 +472,15 @@ impl IWebBrowserApp_Impl for View_Impl {
         Ok("QCfile".into())
     }
     fn HWND(&self) -> Result<SHANDLE_PTR> {
-        mem("HWND");
-        slow("hwnd");
         Ok(SHANDLE_PTR(WINDOW.get().0 as isize))
     }
     fn FullName(&self) -> Result<BSTR> {
-        mem("FullName(");
         Ok(BSTR::from(&*env::current_exe()?.to_string_lossy()))
     }
     fn Path(&self) -> Result<BSTR> {
         self.FullName()
     }
     fn Visible(&self) -> Result<VARIANT_BOOL> {
-        mem("Visible(&");
         Ok(false.into())
     }
     fn SetVisible(&self, _: VARIANT_BOOL) -> Result<()> {
