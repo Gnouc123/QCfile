@@ -101,9 +101,9 @@ try {
     Check "Hiện lại thư mục đã mở thì dùng lại tab" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 5.bin"))) | Out-Null } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (5*" -and (Tabs) -eq $tabs -and (Explorers) -eq 0 }
     Check "Bấm liền file khác trong cùng thư mục" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 2.bin"))) | Out-Null } { (Status) -like "5 mục, đang chọn 1 (2*" -and (Tabs) -eq $tabs -and (Explorers) -eq 0 }
     Check "Hiện trong thư mục theo cách của Chrome, Edge" { [Te]::Reveal($two, @((Join-Path $two "b2.bin")), $true) | Out-Null } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (20*" -and (Explorers) -eq 0 }
-    Check "Hiện trong thư mục theo cách của QCsearch" { [Te]::RevealOne((Join-Path $one "Ảnh số 1.bin")) | Out-Null } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (1*" -and (Explorers) -eq 0 }
+    Check "Hiện trong thư mục theo cách của QCsearch" { "   mã $([Te]::RevealOne((Join-Path $one "Ảnh số 1.bin")))" | Out-Host } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (1*" -and (Explorers) -eq 0 }
     Stop-App
-    Check "Theo cách của QCsearch khi QCfile chưa mở" { [Te]::RevealOne((Join-Path $two "b3.bin")) | Out-Null } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (30*" -and (Explorers) -eq 0 }
+    Check "Theo cách của QCsearch khi QCfile chưa mở" { "   mã $([Te]::RevealOne((Join-Path $two "b3.bin")))" | Out-Host } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (30*" -and (Explorers) -eq 0 }
     Stop-App
     Check "Theo cách của Chrome, Edge khi QCfile chưa mở" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 4.bin")), $true) | Out-Null } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (4*" -and (Explorers) -eq 0 }
     Check "Mở This PC như bấm đúp trên màn hình nền" { Verb "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}" } { (Title) -like "This PC*" -and (Explorers) -eq 0 }

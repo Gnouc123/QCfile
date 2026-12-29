@@ -94,7 +94,7 @@ function Click($Id) { $null = [Gf]::PostMessage((Dialog), 0x466, [IntPtr]$Id, $n
 # Bấm phím với file đang bị giữ, tới khi hộp hỏi hiện ra.
 function Ask-About($File, $Keys) {
     $script:holder = Open $keeper "`"$File`""
-    if (-not (Wait-For 10 { [Gf]::FindWindowEx($none, $none, $null, "GiuFile") -ne $none })) { throw "App giữ file không mở" }
+    if (-not (Wait-For 10 { [Gf]::FindWindowEx($none, $none, [NullString]::Value, "GiuFile") -ne $none })) { throw "App giữ file không mở" }
     Start-Sleep -Milliseconds 1300 # Danh sách nhớ các chữ vừa gõ trong một giây.
     $null = [Gf]::SetForegroundWindow($main); Start-Sleep -Milliseconds 200
     Send-Text ([IO.Path]::GetFileNameWithoutExtension($File)); Start-Sleep -Milliseconds 200
