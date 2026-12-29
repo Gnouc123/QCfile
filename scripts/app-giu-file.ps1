@@ -105,13 +105,13 @@ function Ask-About($File, $Keys) {
 }
 # Sau khi bấm nút: QCTaskManager chọn đúng app giữ file, rồi đóng app đó bằng chính nút của nó.
 function Test-Partner($Name) {
-    $null = Wait-For 15 { ($script:partner = [Gf]::FindWindowEx($none, $none, "QCTaskManagerMain", [NullString]::Value)) -ne $none -and [Gf]::GetDlgItem($partner, 111) -ne $none }
-    $list = [Gf]::GetDlgItem($partner, 101); $button = [Gf]::GetDlgItem($partner, 105)
+    $null = Wait-For 15 { ($script:tasks = [Gf]::FindWindowEx($none, $none, "QCTaskManagerMain", [NullString]::Value)) -ne $none -and [Gf]::GetDlgItem($tasks, 111) -ne $none }
+    $list = [Gf]::GetDlgItem($tasks, 101); $button = [Gf]::GetDlgItem($tasks, 105)
     $chosen = Wait-For 15 { [int][Gf]::SendMessage($list, 0x1032, $none, $none) -eq 1 -and [Gf]::IsWindowEnabled($button) }
-    Assert "$Name`: có chọn dòng" $chosen "'$([Gf]::Text([Gf]::GetDlgItem($partner, 103)))'"
+    Assert "$Name`: có chọn dòng" $chosen "'$([Gf]::Text([Gf]::GetDlgItem($tasks, 103)))'"
     Assert "$Name`: hộp của QCfile còn mở, app giữ file chưa bị đóng" ((Dialog) -ne $none -and -not $holder.HasExited) (Read-Dialog)
-    Write-Host "ĐO | $Name`: QCTaskManager ở trên cùng: $([Gf]::GetForegroundWindow() -eq $partner)"
-    $null = [Gf]::PostMessage($partner, 0x111, [IntPtr]105, $none)
+    Write-Host "ĐO | $Name`: QCTaskManager ở trên cùng: $([Gf]::GetForegroundWindow() -eq $tasks)"
+    $null = [Gf]::PostMessage($tasks, 0x111, [IntPtr]105, $none)
     $closed = $holder.WaitForExit(8000)
     Assert "$Name`: đúng app đang giữ file, app khác còn nguyên" ($closed -and -not $other.HasExited) "đã đóng: $closed"
 }
