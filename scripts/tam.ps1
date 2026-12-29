@@ -86,7 +86,7 @@ New-Item $homes.cu -ItemType Directory -Force | Out-Null
 Copy-Item "ban-cu\qcfile.exe" $homes.cu; Copy-Item "cai-dat\*.cmd" $homes.cu
 $say = { param($text) "SO | $text" | Out-Host }
 foreach ($round in 1..2) { foreach ($which in "cu", "moi") {
-    & (Join-Path $homes[$which] "Thay Explorer.cmd") /im | Out-Null
+    & (Join-Path $homes[$which] "Thay Explorer.cmd") /im
     Start-Sleep -Seconds 2
     foreach ($n in 1..5) {
         if ($n -ge 4) { Stop-App }
@@ -99,5 +99,5 @@ foreach ($round in 1..2) { foreach ($which in "cu", "moi") {
         Start-Sleep -Milliseconds 300
     }
     Stop-App
-    & (Join-Path $homes[$which] "Tra ve Explorer.cmd") /im | Out-Null
+    & (Join-Path $homes[$which] "Tra ve Explorer.cmd") /im
 } }
