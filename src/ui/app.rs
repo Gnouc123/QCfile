@@ -147,6 +147,12 @@ impl App {
     /// Đọc thư mục của tab đang xem ở luồng khác. Danh sách cũ vẫn hiện tới khi có danh sách mới.
     pub fn load(&mut self) {
         self.run += 1;
+        super::note(format!(
+            "load {} {:?} chọn {:?}",
+            self.run,
+            self.folder(),
+            self.select_next
+        ));
         self.stale = false;
         let (run, folder, mail) = (self.run, self.folder(), self.mail.clone());
         self.ui.set_address(&folder);
@@ -207,6 +213,7 @@ impl App {
         self.fit_columns();
         let names = std::mem::take(&mut self.select_next);
         list::show(self.ui, &folder, entries, &self.view(), &names);
+        super::note(format!("  hiện xong {:?}", list::totals(self.ui)));
         if self.search.again {
             self.search.select = names;
         }
@@ -296,6 +303,7 @@ impl App {
                 text += &format!(" ({})", format::size(bytes));
             }
         }
+        super::note(format!("  trạng thái {text}"));
         self.ui.set_status(&text, &self.message);
     }
 

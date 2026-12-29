@@ -206,6 +206,23 @@ thread_local! {
     static LAST_FOCUS: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
 }
 
+pub fn note(text: String) {
+    use std::io::Write;
+    let path = env::temp_dir().join("qcfile-do.txt");
+    let now = crate::win::now();
+    if let Ok(mut file) = fs::File::options().create(true).append(true).open(path) {
+        let _ = file.write_all(
+            format!(
+                "{:02}.{:03} {} {text}\n",
+                now.wSecond,
+                now.wMilliseconds,
+                std::process::id()
+            )
+            .as_bytes(),
+        );
+    }
+}
+
 fn with<T>(action: impl FnOnce(&mut App) -> T) -> Option<T> {
     APP.with(|app| app.try_borrow_mut().ok()?.as_mut().map(action))
 }
@@ -448,6 +465,13 @@ fn drain() {
                 millis,
             } => {
                 let name_it = with(|app| {
+                    note(format!(
+                        "Listed {run}/{} chọn {:?} ở {:?} gõ {}",
+                        app.run,
+                        app.select_next,
+                        app.folder(),
+                        app.editing.is_some()
+                    ));
                     if run != app.run {
                         return None;
                     }
@@ -465,6 +489,7 @@ fn drain() {
                 }
             }
             Event::Changed(run) => {
+                note(format!("Changed {run}"));
                 with(|app| {
                     // Luồng theo dõi mang số của lần đọc đã mở nó; tab đã đổi thì bỏ qua.
                     let current = app
@@ -712,6 +737,11 @@ extern "system" fn window_proc(
                 let data = &*(lparam.0 as *const COPYDATASTRUCT);
                 if matches!(data.dwData, 1 | 2) {
                     // Đang mở lên hoặc đang bận: trả 0 để bên gửi thử lại, không làm mất yêu cầu.
+                    note(format!(
+                        "nhận {} bận {}",
+                        data.dwData,
+                        with(|_| ()).is_none()
+                    ));
                     if with(|_| ()).is_none() {
                         return LRESULT(0);
                     }
@@ -734,6 +764,10 @@ extern "system" fn window_proc(
                         let _ = ShowWindow(window, SW_RESTORE);
                     }
                     let _ = SetForegroundWindow(window);
+                    note(format!(
+                        "  là {paths:?} còn dùng được {}",
+                        with(|_| ()).is_some()
+                    ));
                     if data.dwData == 2 {
                         with(|app| app.show_items(&paths));
                     } else if let Some(path) = paths

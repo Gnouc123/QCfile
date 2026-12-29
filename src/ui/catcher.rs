@@ -510,6 +510,7 @@ fn open_directly(asked: Asked) {
 
 fn open(folder: PathBuf, items: &Receiver<Vec<PathBuf>>, state: &AtomicU8) {
     come_forward();
+    super::note(format!("canh mở {folder:?}"));
     let is_open = send_to_window(1, [&*folder].into_iter())
         || env::current_exe()
             .and_then(|exe| process::Command::new(exe).arg(&folder).spawn())

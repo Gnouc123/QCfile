@@ -71,6 +71,7 @@ thread_local! {
 
 pub fn run() -> Result<()> {
     let path = env::args_os().nth(2).and_then(|text| asked_path(&text));
+    super::note(format!("opener bắt đầu {path:?}"));
     // SAFETY: bật COM kiểu STA cho luồng này, giữ tới khi tiến trình thoát.
     let _ = unsafe { OleInitialize(None) };
     // Ghi tên trước khi mở, vì app kia chỉ chờ có hạn. Không ghi được thì vẫn mở thư mục như thường.
@@ -86,6 +87,7 @@ pub fn run() -> Result<()> {
         return Ok(());
     };
     let items = listener.wait();
+    super::note(format!("opener {folder:?} gửi {items:?}"));
     if items.is_empty() {
         return Ok(());
     }
