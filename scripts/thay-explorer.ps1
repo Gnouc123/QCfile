@@ -159,6 +159,7 @@ try {
     Check "Trả về thì Explorer hiện file" { [Te]::Reveal($one, @((Join-Path $one "Ảnh số 3.bin"))) | Out-Null } { (Explorers) -ge 1 -and (Main) -eq [IntPtr]::Zero } 20
     Stop-Explorers
 } finally {
+    Get-ChildItem $env:TEMP -Filter qcfile-do.txt | Get-Content | Select-Object -First 200 | ForEach-Object { "DÒ | $_" } | Out-Host
     & (Join-Path $home1 "Tra ve Explorer.cmd") /im
     Get-Process qcfile -ErrorAction SilentlyContinue | Stop-Process -Force
 }

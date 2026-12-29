@@ -71,6 +71,10 @@ thread_local! {
 
 pub fn run() -> Result<()> {
     let path = env::args_os().nth(2).and_then(|text| asked_path(&text));
+    note(format!(
+        "bắt đầu {:?} -> {path:?}",
+        env::args_os().collect::<Vec<_>>()
+    ));
     // SAFETY: bật COM kiểu STA cho luồng này, giữ tới khi tiến trình thoát.
     let _ = unsafe { OleInitialize(None) };
     // Ghi tên trước khi mở, vì app kia chỉ chờ có hạn. Không ghi được thì vẫn mở thư mục như thường.
@@ -224,13 +228,19 @@ impl IServiceProvider_Impl for View_Impl {
             return Err(E_POINTER.into());
         }
         let me: IWebBrowserApp = self.to_interface();
-        // SAFETY: hai con trỏ khác rỗng, do bên gọi giữ.
-        unsafe { me.query(kind, out) }.ok()
+        let result = unsafe { me.query(kind, out) };
+        note(format!(
+            "QueryService {:?} {:?} {result:?}",
+            unsafe { *_service },
+            unsafe { *kind }
+        ));
+        result.ok()
     }
 }
 
 impl IOleWindow_Impl for View_Impl {
     fn GetWindow(&self) -> Result<HWND> {
+        note("GetWindow".into());
         Ok(WINDOW.get())
     }
     fn ContextSensitiveHelp(&self, _: BOOL) -> Result<()> {
@@ -273,6 +283,15 @@ impl IShellView_Impl for View_Impl {
         Ok(())
     }
     fn SelectItem(&self, item: *const ITEMIDLIST, flags: u32) -> Result<()> {
+        note(format!(
+            "SelectItem {:?} cỡ {} cờ {flags:#x}",
+            item,
+            if item.is_null() {
+                0
+            } else {
+                unsafe { ILGetSize(Some(item)) }
+            }
+        ));
         // Lời gọi không kèm "chọn" là để bỏ chọn hoặc chỉ cuộn tới.
         if item.is_null() || flags & SVSI_SELECT.0 as u32 == 0 {
             return Ok(());
@@ -286,6 +305,7 @@ impl IShellView_Impl for View_Impl {
             SHCreateItemFromIDList(full.0)
         })?;
         let path = item_path(&found);
+        note(format!("chọn {path:?}"));
         CHOSEN.with_borrow_mut(|chosen| chosen.push(path));
         LAST.set(Some(Instant::now()));
         Ok(())
@@ -293,9 +313,10 @@ impl IShellView_Impl for View_Impl {
     fn GetItemObject(
         &self,
         _: &_SVGIO,
-        _: *const GUID,
+        kind: *const GUID,
         out: *mut *mut core::ffi::c_void,
     ) -> Result<()> {
+        note(format!("GetItemObject {:?}", unsafe { *kind }));
         if !out.is_null() {
             // SAFETY: con trỏ khác rỗng, do bên gọi giữ.
             unsafe { *out = null_mut() };
@@ -369,15 +390,19 @@ impl IWebBrowser_Impl for View_Impl {
         Ok(())
     }
     fn Application(&self) -> Result<IDispatch> {
+        note("Document/Application".into());
         Ok(self.to_interface::<IWebBrowserApp>().into())
     }
     fn Parent(&self) -> Result<IDispatch> {
+        note("Document/Application".into());
         Ok(self.to_interface::<IWebBrowserApp>().into())
     }
     fn Container(&self) -> Result<IDispatch> {
+        note("Document/Application".into());
         Ok(self.to_interface::<IWebBrowserApp>().into())
     }
     fn Document(&self) -> Result<IDispatch> {
+        note("Document/Application".into());
         Ok(self.to_interface::<IWebBrowserApp>().into())
     }
     fn TopLevelContainer(&self) -> Result<VARIANT_BOOL> {
@@ -438,6 +463,7 @@ impl IWebBrowserApp_Impl for View_Impl {
         Ok("QCfile".into())
     }
     fn HWND(&self) -> Result<SHANDLE_PTR> {
+        note("HWND".into());
         Ok(SHANDLE_PTR(WINDOW.get().0 as isize))
     }
     fn FullName(&self) -> Result<BSTR> {
@@ -481,5 +507,17 @@ impl IWebBrowserApp_Impl for View_Impl {
     }
     fn SetFullScreen(&self, _: VARIANT_BOOL) -> Result<()> {
         none()
+    }
+}
+
+fn note(text: String) {
+    use std::io::Write;
+    let path = env::temp_dir().join("qcfile-do.txt");
+    if let Ok(mut file) = std::fs::File::options()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(file, "{} {text}", process::id());
     }
 }
