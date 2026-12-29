@@ -46,6 +46,7 @@ public static class Win {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr w, uint m, IntPtr a, string text);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetPropW(IntPtr w, string name);
     public static string Text(IntPtr w) { var b = new StringBuilder(600); SendMessageW(w, 13, (IntPtr)600, b); return b.ToString(); }
 }
 "@
@@ -531,6 +532,38 @@ try {
     Set-Light 1
     Test-Colors $false "sang-tro-lai"
     Close
+
+    # Dấu đang làm dở, để QCTaskManager hỏi trước khi đóng app giữa lúc chép.
+    $big = Join-Path $root "chep-lon"
+    $to = Join-Path $big "Dich"
+    New-Item $to -ItemType Directory | Out-Null
+    $file = [IO.File]::Create((Join-Path $big "to.bin")); $file.SetLength(3GB); $file.Close()
+    function Mark { [int][Win]::GetPropW($script:marked, "QCfileDangLam") }
+    foreach ($closing in $false, $true) {
+        Open $big
+        Wait-For "mở thư mục có file lớn" { (Status) -like "2 mục*" }
+        $script:marked = $script:app.MainWindowHandle
+        if ((Mark) -ne 0) { throw "Chưa làm gì mà đã có dấu đang làm" }
+        Find "to"
+        Press @($Ctrl, 67)
+        Find "dich"
+        Press @($Enter)
+        Wait-For "vào thư mục đích" { (Title) -like "Dich*" }
+        Press @($Ctrl, 86)
+        Wait-For "đang chép thì có dấu đang làm" { (Mark) -eq 1 }
+        if ($closing) {
+            $script:app.CloseMainWindow() | Out-Null
+            Wait-For "đóng giữa chừng thì cửa sổ ẩn đi, dấu vẫn còn" { -not [Win]::IsWindowVisible($script:marked) -and (Mark) -eq 1 }
+            if (-not $script:app.WaitForExit(60000)) { throw "Chép xong mà app không thoát" }
+        } else {
+            Wait-For "chép xong thì dấu được gỡ" { (Mark) -eq 0 } 60
+            Close
+        }
+        $copy = Get-Item (Join-Path $to "to.bin")
+        if ($copy.Length -ne 3GB) { throw "File chép thiếu: $($copy.Length)" }
+        Remove-Item $copy
+    }
+    Remove-Item $big -Recurse
 
     # Đo tốc độ.
     $many = Join-Path $root "nhieu"
