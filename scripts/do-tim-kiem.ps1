@@ -9,33 +9,49 @@ param(
 )
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-Add-Type @"
+Add-Type -ReferencedAssemblies Accessibility @"
 using System; using System.Collections.Generic; using System.IO; using System.Runtime.InteropServices;
 public static class Do {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] public static extern IntPtr Send(IntPtr w, uint m, IntPtr a, IntPtr b);
     [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)] public static extern IntPtr SendText(IntPtr w, uint m, IntPtr a, string text);
+    [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr w, uint id, ref Guid kind, [MarshalAs(UnmanagedType.Interface)] out Accessibility.IAccessible found);
+    /// Chữ trong các phần của dòng trạng thái.
+    public static string Message(IntPtr bar) {
+        var kind = new Guid("618736e0-3c3d-11cf-810c-00aa00389b71"); Accessibility.IAccessible found;
+        if (AccessibleObjectFromWindow(bar, 0xFFFFFFFC, ref kind, out found) != 0) return "";
+        string all = "";
+        for (int part = 1; part <= found.accChildCount; part++)
+            all += " / " + found.get_accName(part) + " " + found.get_accValue(part);
+        return all;
+    }
     static readonly List<string> names = new List<string>();
     static readonly List<int> depths = new List<int>();
     public static int Files;
     /// Đọc tên mọi mục, không đi theo liên kết, bỏ qua chỗ Windows không cho đọc.
-    public static void Read(string root) {
+    /// Trả về thư mục nhỏ nhất bên trong còn có ít nhất `least` file.
+    public static string Read(string root, int least) {
         names.Clear(); depths.Clear(); Files = 0;
-        var waiting = new Queue<KeyValuePair<DirectoryInfo, int>>();
-        waiting.Enqueue(new KeyValuePair<DirectoryInfo, int>(new DirectoryInfo(root), 1));
-        while (waiting.Count > 0) {
-            var next = waiting.Dequeue();
+        var folders = new List<DirectoryInfo>(); var parents = new List<int>(); var levels = new List<int>(); var counts = new List<int>();
+        folders.Add(new DirectoryInfo(root)); parents.Add(-1); levels.Add(1); counts.Add(0);
+        for (int at = 0; at < folders.Count; at++) {
             try {
-                foreach (var item in next.Key.EnumerateFileSystemInfos()) {
-                    names.Add(item.Name.ToLowerInvariant()); depths.Add(next.Value);
+                foreach (var item in folders[at].EnumerateFileSystemInfos()) {
+                    names.Add(item.Name.ToLowerInvariant()); depths.Add(levels[at]);
                     var folder = item as DirectoryInfo;
-                    if (folder == null) Files++;
-                    else if ((item.Attributes & FileAttributes.ReparsePoint) == 0)
-                        waiting.Enqueue(new KeyValuePair<DirectoryInfo, int>(folder, next.Value + 1));
+                    if (folder == null) { Files++; counts[at]++; }
+                    else if ((item.Attributes & FileAttributes.ReparsePoint) == 0) {
+                        folders.Add(folder); parents.Add(at); levels.Add(levels[at] + 1); counts.Add(0);
+                    }
                 }
             } catch (UnauthorizedAccessException) { } catch (IOException) { }
         }
+        int best = -1;
+        for (int at = folders.Count - 1; at >= 0; at--) {
+            if (counts[at] >= least && (best < 0 || counts[at] <= counts[best])) best = at;
+            if (at > 0) counts[parents[at]] += counts[at];
+        }
+        return best < 0 ? null : folders[best].FullName;
     }
     static int Count(string word, out bool isNear) {
         int count = 0; isNear = false;
@@ -75,8 +91,7 @@ function Child([string]$Class, [IntPtr]$After = [IntPtr]::Zero) { [Do]::FindWind
 function Count { [int][Do]::Send($script:list, 0x1004, [IntPtr]::Zero, [IntPtr]::Zero) }
 function Message {
     # Phần thứ hai của dòng trạng thái.
-    $parts = $script:bar.FindAll("Children", [Windows.Automation.Condition]::TrueCondition)
-    ($parts | ForEach-Object { $_.Current.Name }) -join " / "
+    [Do]::Message($script:bar)
 }
 function Open([string]$Exe) {
     Reset-Settings
@@ -92,7 +107,7 @@ function Open([string]$Exe) {
         Start-Sleep -Milliseconds 5
     }
     $script:opened = $clock.ElapsedMilliseconds
-    $script:bar = [Windows.Automation.AutomationElement]::FromHandle((Child "msctls_statusbar32"))
+    $script:bar = Child "msctls_statusbar32"
     $script:filter = Child "Edit" (Child "Edit")
     Start-Sleep -Milliseconds 1200
 }
@@ -108,7 +123,7 @@ function Search([string]$Word) {
         if (-not $first -and (Count) -gt 0) { $first = $clock.ElapsedMilliseconds }
         $text = Message
         if ($text -like "*Đã tìm xong*") { break }
-        if ($clock.Elapsed.TotalSeconds -gt 120) { throw "Tìm quá 2 phút. Dòng trạng thái: $text" }
+        if ($clock.Elapsed.TotalSeconds -gt 60) { throw "Tìm quá 1 phút. Dòng trạng thái: $text" }
         Start-Sleep -Milliseconds 5
     }
     $all = $clock.ElapsedMilliseconds
@@ -119,13 +134,14 @@ function Middle($Values) { $sorted = @($Values | Sort-Object); $sorted[[int][Mat
 
 try {
     if (-not $Folder) {
-        # Thư mục đầu tiên có từ 50.000 file.
+        # Thư mục nhỏ nhất có từ 50.000 file, để đo không quá lâu.
         foreach ($place in $env:USERPROFILE, $env:ProgramFiles, $env:SystemRoot) {
-            [Do]::Read($place)
-            if ([Do]::Files -ge 50000) { $Folder = $place; break }
+            $Folder = [Do]::Read($place, 50000)
+            if ($Folder) { break }
         }
         if (-not $Folder) { throw "Không có thư mục nào đủ 50.000 file" }
-    } else { [Do]::Read($Folder) }
+    }
+    [Do]::Read($Folder, 0) | Out-Null
     "ĐO | thư mục có {0:N0} file" -f [Do]::Files
     $service = Get-CimInstance Win32_Service -Filter "Name LIKE '%QCsearch%'" | Select-Object -First 1
     $hasPipe = @([IO.Directory]::GetFiles("\\.\pipe\") | Where-Object { $_ -like "*\QCsearch" }).Count -gt 0

@@ -116,7 +116,7 @@ jobs:
         run: |
           gh release download v1.7.0 --pattern qcfile.exe --dir ban-cu
           # PowerShell 5.1, như trên máy người dùng.
-          powershell -ExecutionPolicy Bypass -File scripts/do-tim-kiem.ps1 -Old ban-cu/qcfile.exe -New "target/$env:TARGET/release/qcfile.exe" -Folder "C:\Program Files" -Runs 3
+          powershell -ExecutionPolicy Bypass -File scripts/do-tim-kiem.ps1 -Old ban-cu/qcfile.exe -New "target/$env:TARGET/release/qcfile.exe" -Folder "C:\hostedtoolcache\windows\Python" -Runs 3
           if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v7
         if: always()
