@@ -28,6 +28,22 @@ public static class Te {
         var t = new System.Threading.Thread(() => { CoInitializeEx(IntPtr.Zero, 2); code = SHOpenFolderAndSelectItems(Id(file), 0, null, 0); });
         t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); t.Join(); return code;
     }
+    [DllImport("shell32.dll")] static extern bool ILRemoveLastID(IntPtr id);
+    [DllImport("shell32.dll")] static extern uint ILGetSize(IntPtr id);
+    [DllImport("shell32.dll")] static extern bool ILIsEqual(IntPtr a, IntPtr b);
+    [DllImport("shell32.dll")] static extern IntPtr ILCombine(IntPtr a, IntPtr b);
+    static string Hex(IntPtr id) { var b = new byte[ILGetSize(id)]; Marshal.Copy(id, b, 0, b.Length); return BitConverter.ToString(b).Replace("-", ""); }
+    static T Sta<T>(Func<T> f) { T v = default(T); var t = new System.Threading.Thread(() => { CoInitializeEx(IntPtr.Zero, 2); v = f(); }); t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); t.Join(); return v; }
+    static IntPtr Up(string file) { var id = Id(file); ILRemoveLastID(id); return id; }
+    public static string[] Dump(string folder, string file) { return Sta(() => new[] { Hex(Id(folder)), Hex(Up(file)), "bang nhau " + ILIsEqual(Id(folder), Up(file)) }); }
+    // file: mã đầy đủ của file. ghep: mã thư mục nối mã con. cha: có danh sách, thư mục lấy từ mã file. con: có danh sách, như app thường.
+    public static int Way(string way, string folder, string file) { return Sta(() => {
+        var last = new[] { ILFindLastID(Id(file)) };
+        if (way == "file") return SHOpenFolderAndSelectItems(Id(file), 0, null, 0);
+        if (way == "ghep") return SHOpenFolderAndSelectItems(ILCombine(Id(folder), last[0]), 0, null, 0);
+        if (way == "cha") return SHOpenFolderAndSelectItems(Up(file), 1, last, 0);
+        return SHOpenFolderAndSelectItems(Id(folder), 1, last, 0);
+    }); }
     static IntPtr Id(string path) { IntPtr id; uint got; SHParseDisplayName(path, IntPtr.Zero, out id, 0, out got); return id; }
     // `full`: đưa mã đầy đủ thay vì mã con, như Chrome và Edge.
     public static int Reveal(string folder, string[] files, bool full = false) {
@@ -85,19 +101,19 @@ $homes = @{ cu = (Join-Path $root "cu"); moi = $home1 }
 New-Item $homes.cu -ItemType Directory -Force | Out-Null
 Copy-Item "ban-cu\qcfile.exe" $homes.cu; Copy-Item "cai-dat\*.cmd" $homes.cu
 $say = { param($text) "SO | $text" | Out-Host }
-foreach ($round in 1..2) { foreach ($which in "cu", "moi") {
-    & (Join-Path $homes[$which] "Thay Explorer.cmd") /im
-    Start-Sleep -Seconds 2
-    foreach ($n in 1..5) {
-        if ($n -ge 4) { Stop-App }
-        $odd = $n % 2; $file = if ($odd) { Join-Path $one "Ảnh số $n.bin" } else { Join-Path $two "b$n.bin" }
-        $clock = [Diagnostics.Stopwatch]::StartNew()
-        $code = [Te]::RevealOne($file); $ms = $clock.ElapsedMilliseconds
-        $want = if ($odd) { "5 mục, đang chọn 1 ($n*" } else { "5 mục, đang chọn 1 ($($n)0*" }
-        $end = (Get-Date).AddSeconds(4); while ((Status) -notlike $want -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 20 }
-        & $say "$which lượt $round lần $n | $(if ((Status) -like $want) { 'CHỌN' } else { 'KHÔNG' }) | mã $code, gọi $ms ms | $(Status)"
-        Start-Sleep -Milliseconds 300
-    }
-    Stop-App
-    & (Join-Path $homes[$which] "Tra ve Explorer.cmd") /im
-} }
+& (Join-Path $home1 "Thay Explorer.cmd") /im
+Start-Sleep -Seconds 2
+[Te]::Dump($one, (Join-Path $one "Ảnh số 1.bin")) | ForEach-Object { & $say $_ }
+$n = 0
+foreach ($way in "con", "file", "ghep", "cha", "con", "file", "ghep", "cha") {
+    $n = $n % 4 + 1
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $code = [Te]::Way($way, $one, (Join-Path $one "Ảnh số $n.bin")); $ms = $clock.ElapsedMilliseconds
+    $want = "5 mục, đang chọn 1 ($n*"
+    $end = (Get-Date).AddSeconds(2); while ((Status) -notlike $want -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 20 }
+    & $say "$way | $(if ((Status) -like $want) { 'CHỌN' } else { 'KHÔNG' }) | mã $code, gọi $ms ms"
+    Start-Sleep -Milliseconds 300
+}
+[Te]::Dump($one, (Join-Path $one "Ảnh số 1.bin")) | ForEach-Object { & $say $_ }
+Stop-App
+& (Join-Path $home1 "Tra ve Explorer.cmd") /im
