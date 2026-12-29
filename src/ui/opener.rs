@@ -8,7 +8,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    env,
+    env, fs,
     path::{Path, PathBuf},
     process,
     ptr::null_mut,
@@ -34,9 +34,10 @@ use windows::{
             Controls::LPFNSVADDPROPSHEETPAGE,
             Shell::{
                 _SVGIO, Common::ITEMIDLIST, FOLDERSETTINGS, ILCombine, ILFindLastID, ILFree,
-                ILGetSize, IShellBrowser, IShellItem, IShellView, IShellView_Impl, IShellWindows,
-                IWebBrowser_Impl, IWebBrowserApp, IWebBrowserApp_Impl, SHCreateItemFromIDList,
-                SHParseDisplayName, SVSI_SELECT, SWC_BROWSER, ShellWindows,
+                ILGetSize, ILIsEqual, ILRemoveLastID, IShellBrowser, IShellItem, IShellView,
+                IShellView_Impl, IShellWindows, IWebBrowser_Impl, IWebBrowserApp,
+                IWebBrowserApp_Impl, SHCreateItemFromIDList, SHParseDisplayName, SVSI_SELECT,
+                SWC_BROWSER, ShellWindows,
             },
             WindowsAndMessaging::{
                 CreateWindowExW, DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE,
@@ -59,13 +60,14 @@ pub const SWITCH: &str = "--mo";
 const PATIENCE: Duration = Duration::from_secs(5);
 /// Chọn nhiều file là nhiều lời gọi liền nhau: chờ yên chừng này rồi mới chuyển đi.
 const QUIET: Duration = Duration::from_millis(150);
-/// Chưa ai bảo chọn gì thì ghi tên lại ở các mốc này. App gọi `SHOpenFolderAndSelectItems` không kèm
-/// danh sách file (QCsearch) hay lỡ lần ghi tên đầu, rồi đứng chờ lần sau tới 20 giây.
+/// Có máy, Windows đặt hai mã khác nhau cho cùng một thư mục: một mã khi hỏi thẳng thư mục, một mã khi
+/// hỏi file rồi bỏ phần cuối. App gọi theo cách nào thì chỉ nhận ra cửa sổ mang đúng mã đó, không thấy
+/// thì đứng chờ 20 giây. Nên chưa ai bảo chọn gì thì ghi tên lại bằng mã kia, luân phiên ở các mốc này.
 const AGAIN: [Duration; 4] = [
-    Duration::from_millis(200),
-    Duration::from_millis(600),
-    Duration::from_millis(1400),
-    Duration::from_millis(3000),
+    Duration::from_millis(150),
+    Duration::from_millis(500),
+    Duration::from_millis(1200),
+    Duration::from_millis(2500),
 ];
 
 thread_local! {
@@ -93,7 +95,7 @@ pub fn run() -> Result<()> {
     let (Some(listener), Some(folder)) = (listener, path) else {
         return Ok(());
     };
-    let items = listener.wait();
+    let items = listener.wait(&folder);
     if items.is_empty() {
         return Ok(());
     }
@@ -140,10 +142,46 @@ impl Drop for Id {
     }
 }
 
+impl Id {
+    fn parse(path: &Path) -> Result<Self> {
+        let mut id = null_mut();
+        // SAFETY: chuỗi sống hết lời gọi, `id` nhận vùng nhớ do Windows cấp.
+        unsafe { SHParseDisplayName(&HSTRING::from(path.as_os_str()), None, &mut id, 0, None)? };
+        Ok(Self(id))
+    }
+
+    fn to_variant(&self) -> Result<VARIANT> {
+        // SAFETY: mã hợp lệ, được chép vào VARIANT.
+        unsafe { InitVariantFromBuffer(self.0.cast(), ILGetSize(Some(self.0))) }
+    }
+}
+
+/// Mã của thư mục khi hỏi qua một file trong đó, nếu khác mã khi hỏi thẳng.
+fn other_place(folder: &Path) -> Option<VARIANT> {
+    // Phải là file: hỏi qua thư mục con vẫn ra mã như hỏi thẳng.
+    let file = fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .find(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))?;
+    let id = Id::parse(&file.path()).ok()?;
+    // SAFETY: cả hai mã hợp lệ và còn sống hết lời gọi.
+    let is_same = unsafe {
+        let _ = ILRemoveLastID(Some(id.0));
+        FOLDER.with_borrow(|folder| {
+            folder
+                .as_ref()
+                .is_some_and(|folder| ILIsEqual(folder.0, id.0).as_bool())
+        })
+    };
+    if is_same { None } else { id.to_variant().ok() }
+}
+
 struct Listener {
     windows: IShellWindows,
     view: IWebBrowserApp,
     place: VARIANT,
+    /// Mã thứ hai của thư mục, `None` khi chưa hỏi.
+    other: Option<Option<VARIANT>>,
     cookies: Vec<i32>,
 }
 
@@ -151,10 +189,8 @@ impl Listener {
     fn start(folder: &Path) -> Result<Self> {
         // SAFETY: mọi chuỗi và con trỏ sống tới hết lời gọi dùng tới chúng; COM đã bật.
         unsafe {
-            let mut id = null_mut();
-            SHParseDisplayName(&HSTRING::from(folder.as_os_str()), None, &mut id, 0, None)?;
-            let id = Id(id);
-            let place = InitVariantFromBuffer(id.0.cast(), ILGetSize(Some(id.0)))?;
+            let id = Id::parse(folder)?;
+            let place = id.to_variant()?;
             // Lớp cửa sổ có sẵn của Windows; cửa sổ này không bao giờ hiện ra.
             let window = CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -178,6 +214,7 @@ impl Listener {
                 windows,
                 view,
                 place,
+                other: None,
                 cookies: Vec::new(),
             };
             listener.announce()?;
@@ -208,6 +245,15 @@ impl Listener {
         }
     }
 
+    /// Ghi tên lại bằng mã kia. Máy chỉ có một mã thì để yên.
+    fn switch(&mut self, folder: &Path) {
+        let Some(other) = self.other.get_or_insert_with(|| other_place(folder)) else {
+            return;
+        };
+        std::mem::swap(&mut self.place, other);
+        let _ = self.announce();
+    }
+
     fn withdraw(&mut self) {
         for cookie in self.cookies.drain(..) {
             // SAFETY: số do lần ghi tên trả về, gỡ đúng một lần.
@@ -215,7 +261,7 @@ impl Listener {
         }
     }
 
-    fn wait(mut self) -> Vec<PathBuf> {
+    fn wait(mut self, folder: &Path) -> Vec<PathBuf> {
         let start = Instant::now();
         let mut again = AGAIN.iter().peekable();
         loop {
@@ -224,7 +270,7 @@ impl Listener {
                 Some(last) if last.elapsed() >= QUIET => break,
                 None if start.elapsed() >= PATIENCE => break,
                 None if again.next_if(|time| start.elapsed() >= **time).is_some() => {
-                    let _ = self.announce();
+                    self.switch(folder);
                 }
                 _ => {}
             }
