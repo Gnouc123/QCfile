@@ -1,5 +1,6 @@
 //! QCfile: quản lý file nhẹ cho Windows, chạy cạnh File Explorer.
 
+pub mod ask;
 #[cfg(windows)]
 pub mod list;
 pub mod model;

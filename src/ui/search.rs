@@ -1,6 +1,7 @@
 //! Tìm trong thư mục con khi gõ vào ô lọc. Mục ngay trong thư mục hiện liền, mục ở sâu hơn hiện dần.
 
 use std::{
+    collections::HashSet,
     ffi::OsString,
     path::PathBuf,
     sync::{
@@ -8,14 +9,15 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 
 use super::{App, Event, list};
 use crate::{
-    list::search::{LIMIT, Part, search},
+    ask::{pipe, rules},
+    list::search::{LIMIT, Part, Quick, quick, search},
     model::{
         entry::Entry,
         format,
@@ -26,6 +28,10 @@ use crate::{
 
 /// Chờ người dùng gõ xong rồi mới đọc ổ đĩa.
 const WAIT: Duration = Duration::from_millis(300);
+/// Hỏi QCsearch nhẹ hơn nhiều nên chờ ngắn hơn.
+const QUICK_WAIT: Duration = Duration::from_millis(50);
+/// Vừa sửa file thì QCsearch có thể chưa biết: trong khoảng này không hỏi nó.
+const SETTLE: Duration = Duration::from_secs(1);
 
 /// Thư mục, chữ cần tìm, các điều kiện, có xem file ẩn không.
 type Asked = (PathBuf, String, Find, bool);
@@ -46,6 +52,8 @@ pub struct Search {
     has_shown: bool,
     /// File đã đổi nên phải tìm lại ở lần đọc thư mục tới.
     pub again: bool,
+    /// Lần cuối thấy file đổi.
+    changed: Option<Instant>,
     /// Các mục cần chọn khi lần tìm lại xong.
     pub select: Vec<OsString>,
 }
@@ -62,13 +70,16 @@ impl App {
         let view = self.view();
         let wanted = asked(self.folder(), &view);
         let same = wanted == self.search.asked;
-        if same && !(self.search.again && wanted.is_some()) {
+        let again = std::mem::take(&mut self.search.again);
+        if again {
+            self.search.changed = Some(Instant::now());
+        }
+        if same && !(again && wanted.is_some()) {
             return;
         }
         self.search.stop.store(true, Ordering::Relaxed);
         self.search.stop = Arc::default();
         self.search.run += 1;
-        self.search.again = false;
         self.search.has_shown = false;
         self.search.quiet = same.then(Default::default);
         self.search.asked = wanted.clone();
@@ -77,19 +88,38 @@ impl App {
             self.search.select.clear();
             return;
         };
+        let is_fresh = self
+            .search
+            .changed
+            .is_some_and(|time| time.elapsed() < SETTLE);
+        let is_quick = self.settings.quick_find && rules::can_ask(&view, same || is_fresh);
         let (run, stop, mail) = (self.search.run, self.search.stop.clone(), self.mail.clone());
         let _ = thread::Builder::new()
             .name("tim-kiem".into())
             .spawn(move || {
-                thread::sleep(WAIT);
+                let start = Instant::now();
+                let mut shown = HashSet::new();
+                let mut send = |part| {
+                    mail.send(Event::Found { run, part });
+                };
+                if is_quick {
+                    thread::sleep(QUICK_WAIT);
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    match quick(&folder, &view, pipe::NAME, &stop, &mut send) {
+                        Quick::Whole => return,
+                        Quick::Some(names) => shown = names,
+                        Quick::No => {}
+                    }
+                }
+                thread::sleep(WAIT.saturating_sub(start.elapsed()));
                 if stop.load(Ordering::Relaxed) {
                     return;
                 }
                 // SAFETY: bật COM cho luồng này để lấy chữ trong PDF, tắt lại khi xong.
                 let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
-                search(&folder, &view, &stop, &mut |part| {
-                    mail.send(Event::Found { run, part });
-                });
+                search(&folder, &view, &shown, &stop, &mut send);
                 if com {
                     // SAFETY: đi cặp với lần bật thành công.
                     unsafe { CoUninitialize() };
@@ -141,6 +171,8 @@ impl App {
                 "Chỉ hiện {} kết quả đầu trong thư mục con, hãy gõ thêm chữ.",
                 format::count(LIMIT as u64)
             )
+        } else if part.is_last && part.is_indexed {
+            "Đã tìm xong trong mọi thư mục con (QCsearch).".to_owned()
         } else if part.is_last {
             format!("Đã tìm xong trong mọi thư mục con ({seen} mục).")
         } else {

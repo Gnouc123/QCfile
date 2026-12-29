@@ -1,5 +1,14 @@
 # Nhật ký thay đổi
 
+## 1.8.0
+
+- Máy có QCsearch đang chạy thì gõ vào ô tìm sẽ lấy kết quả trong thư mục con từ QCsearch, không phải dò từng thư mục. Dòng dưới cùng khi đó ghi `(QCsearch)`.
+- QCsearch đang tắt hoặc đang quét ổ, ổ USB, ổ mạng, hay khi lọc theo nội dung, loại, ngày, cỡ: tìm theo cách cũ. Có trên 200 kết quả thì hiện phần QCsearch đưa trước rồi tìm tiếp cho đủ.
+- Tắt được ở Menu > Tìm nhanh bằng QCsearch.
+- Đang chép, chuyển, xóa dở thì cửa sổ có dấu để app khác, như QCTaskManager, biết mà hỏi trước khi đóng QCfile.
+
+Đang bật `Thay Explorer.cmd`: mở `Tra ve Explorer.cmd`, thay `qcfile.exe`, rồi mở `Thay Explorer.cmd`.
+
 ## 1.7.0
 
 - App nào tự gọi thẳng `explorer.exe` để hiện file hay mở thư mục thì nay cũng ra QCfile, chọn sẵn đúng file, kể cả khi QCfile đang đóng.

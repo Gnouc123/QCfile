@@ -123,6 +123,8 @@ try {
     Check "explorer mở This PC" { Start-Process explorer.exe "shell:MyComputerFolder" } { (Title) -like "This PC*" -and (& $front) }
     Stop-App
     Check "Ba lần gọi liền nhau khi QCfile chưa mở" { Pick (Join-Path $one "Ảnh số 1.bin"); Pick (Join-Path $two "b2.bin"); Pick (Join-Path $many "f0001.txt") } { (Tabs) -ge 3 -and (Explorers) -eq 0 -and (Apps).Count -eq 1 } 20
+    # Phiên cũ mở lại đã có sẵn từ 3 tab, nên bài trên có thể đạt khi hai lần gọi sau còn đang tới.
+    Start-Sleep -Seconds 3
     Check "explorer mở This PC lần nữa" { Start-Process explorer.exe "shell:MyComputerFolder" } { (Title) -like "This PC*" -and (& $front) }
     # Nơi QCfile không mở được: cửa sổ Explorer phải còn và hiện rõ như thường.
     foreach ($place in @("shell:ControlPanelFolder"), @("`"$zip`""), @("shell:::{679F85CB-0220-4080-B29B-5540CC05AAB6}")) {

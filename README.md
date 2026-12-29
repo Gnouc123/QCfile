@@ -20,6 +20,10 @@ App được kiểm tra tự động trên máy ảo Windows của GitHub. Chưa
 
 Giao diện sáng hay tối theo cài đặt của Windows.
 
+## Tìm nhanh
+
+Máy có QCsearch đang chạy thì ô tìm hỏi QCsearch trước để ra kết quả trong thư mục con nhanh hơn. Không có thì QCfile tự dò từng thư mục. Tắt ở **Menu > Tìm nhanh bằng QCsearch**.
+
 ## Phím tắt
 
 | Phím | Việc |

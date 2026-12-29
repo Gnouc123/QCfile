@@ -1,6 +1,6 @@
 [package]
 name = "qcfile"
-version = "1.7.0"
+version = "1.8.0"
 edition = "2024"
 description = "Quản lý file nhẹ cho Windows 10, chạy cạnh File Explorer"
 publish = false
@@ -48,6 +48,10 @@ windows = { version = "0.101", features = [
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# Pipe giả để thử phần hỏi QCsearch.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.101", features = ["Win32_System_Pipes"] }
 
 [profile.release]
 opt-level = 3

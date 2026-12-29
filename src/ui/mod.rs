@@ -49,8 +49,8 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{
-            CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT,
-            RECT, WPARAM,
+            CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HINSTANCE, HWND, LPARAM,
+            LRESULT, RECT, WPARAM,
         },
         System::{
             DataExchange::COPYDATASTRUCT,
@@ -67,13 +67,14 @@ use windows::{
                 AllowSetForegroundWindow, DBT_DEVICEQUERYREMOVE, DBT_DEVTYP_HANDLE,
                 DEV_BROADCAST_HDR, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW,
                 GetMessageW, GetWindowThreadProcessId, HDEVNOTIFY, IsIconic, MB_ICONERROR, MB_OK,
-                MINMAXINFO, MSG, MessageBoxW, PostQuitMessage, SW_HIDE, SW_RESTORE, SW_SHOWNORMAL,
-                SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos,
-                ShowWindow, TranslateMessage, WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_CLOSE,
-                WM_COMMAND, WM_CONTEXTMENU, WM_COPYDATA, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
-                WM_CTLCOLORSTATIC, WM_DESTROY, WM_DEVICECHANGE, WM_DPICHANGED, WM_ENDSESSION,
-                WM_ERASEBKGND, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-                WM_NOTIFY, WM_QUERYENDSESSION, WM_SETCURSOR, WM_SETTINGCHANGE, WM_SIZE,
+                MINMAXINFO, MSG, MessageBoxW, PostQuitMessage, RemovePropW, SW_HIDE, SW_RESTORE,
+                SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
+                SetPropW, SetWindowPos, ShowWindow, TranslateMessage, WM_ACTIVATE, WM_APP,
+                WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_COPYDATA,
+                WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DEVICECHANGE,
+                WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_LBUTTONDOWN,
+                WM_LBUTTONUP, WM_MOUSEMOVE, WM_NOTIFY, WM_QUERYENDSESSION, WM_SETCURSOR,
+                WM_SETTINGCHANGE, WM_SIZE,
             },
         },
     },
@@ -91,6 +92,9 @@ use worker::{Mailbox, Worker};
 
 const CLASS_NAME: PCWSTR = w!("QCfileWindow");
 const TITLE: PCWSTR = w!("QCfile");
+/// Thuộc tính của cửa sổ chính, bằng 1 khi có việc sửa file chưa xong. QCTaskManager đọc nó để hỏi
+/// trước khi đóng QCfile, nên không đổi tên này.
+const BUSY_MARK: PCWSTR = w!("QCfileDangLam");
 /// Có tin mới trong hộp thư của các luồng.
 const WM_EVENT: u32 = WM_APP + 1;
 /// Lựa chọn trong danh sách đổi; gom lại để tính dòng trạng thái một lần.
@@ -377,6 +381,23 @@ pub fn run() -> Result<()> {
     }
 }
 
+/// Bật hoặc gỡ dấu đang làm dở của cửa sổ.
+fn mark_busy(window: HWND, on: bool) {
+    // SAFETY: `window` là cửa sổ của luồng này; giá trị chỉ là số 1, không phải con trỏ. Gỡ dấu chưa
+    // có thì hàm chỉ báo lỗi.
+    unsafe {
+        if on {
+            let _ = SetPropW(
+                window,
+                BUSY_MARK,
+                Some(HANDLE(std::ptr::without_provenance_mut(1))),
+            );
+        } else {
+            let _ = RemovePropW(window, BUSY_MARK);
+        }
+    }
+}
+
 fn home() -> PathBuf {
     use windows::Win32::UI::Shell::FOLDERID_Profile;
     known_folder(&FOLDERID_Profile).unwrap_or_else(|| PathBuf::from(r"C:\"))
@@ -516,6 +537,7 @@ fn done(report: Report, undo: Option<String>, redo: Option<String>, clipboard: u
         if app.busy == 0 {
             // SAFETY: cửa sổ của luồng này; chưa đặt lý do nào thì hàm chỉ báo lỗi.
             let _ = unsafe { ShutdownBlockReasonDestroy(app.ui.window) };
+            mark_busy(app.ui.window, false);
         }
         app.undo = undo;
         app.redo = redo;
@@ -750,6 +772,7 @@ extern "system" fn window_proc(
                 }
             }
             WM_DESTROY => {
+                mark_busy(window, false); // Windows yêu cầu gỡ trước khi cửa sổ mất.
                 drop::stop(window);
                 preview::stop();
                 with(|app| app.stop_watch());

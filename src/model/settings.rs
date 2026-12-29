@@ -69,6 +69,8 @@ pub struct Settings {
     pub icons: IconSize,
     /// Menu chuột phải có cả mục của Windows và phần mềm khác.
     pub shell_menu: bool,
+    /// Tìm trong thư mục con thì hỏi QCsearch trước, nếu máy có.
+    pub quick_find: bool,
 }
 
 impl Default for Settings {
@@ -91,6 +93,7 @@ impl Default for Settings {
             side_width: 210,
             icons: IconSize::Small,
             shell_menu: true,
+            quick_find: true,
         }
     }
 }
@@ -147,6 +150,7 @@ impl Settings {
                     }
                 }
                 "menu-windows" => settings.shell_menu = yes,
+                "tim-nhanh" => settings.quick_find = yes,
                 "phong-to" => settings.maximized = yes,
                 "cua-so" => settings.window = numbers(value).filter(|w| w[2] > 0 && w[3] > 0),
                 // Bốn cột đầu, như các bản trước 1.5 vẫn ghi.
@@ -240,6 +244,7 @@ impl Settings {
         line("cot-trai-rong", &self.side_width.to_string());
         line("co-icon", IconSize::NAMES[self.icons as usize]);
         line("menu-windows", yes(self.shell_menu));
+        line("tim-nhanh", yes(self.quick_find));
         out
     }
 }
@@ -280,6 +285,7 @@ mod tests {
             side_width: 300,
             icons: IconSize::BigGrid,
             shell_menu: false,
+            quick_find: false,
         };
         assert_eq!(Settings::parse(&settings.text()), settings);
     }
@@ -291,6 +297,24 @@ mod tests {
         assert_eq!(settings.shown, Settings::default().shown);
         assert_eq!(settings.sort.column, Column::Size);
         assert_eq!(Settings::parse("nhom-theo=trong").group, None);
+        assert!(
+            settings.quick_find,
+            "bản cũ chưa có dòng này thì coi như bật"
+        );
+    }
+
+    /// Quay về bản cũ: dòng nó chưa biết không được đổi các cài đặt khác.
+    #[test]
+    fn dong_la_khong_doi_gi() {
+        let settings = Settings {
+            icons: IconSize::Large,
+            pins: vec![r"D:\Kho".into()],
+            ..Settings::default()
+        };
+        let text = settings.text();
+        let newer = text.replace("tim-nhanh=", "dong-ban-sau-moi-co=");
+        assert_ne!(newer, text);
+        assert_eq!(Settings::parse(&newer), settings);
     }
 
     #[test]

@@ -41,7 +41,7 @@ jobs:
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $env:QCFILE_DU_LIEU = Join-Path $env:RUNNER_TEMP "du-lieu"
-          cargo test --locked --target $env:TARGET --test ifileoperation --test thao_tac --test tinh_nang --test thung_rac_nho --test thao_o --no-fail-fast -- --ignored --test-threads=1 --nocapture 2>&1 | Tee-Object ckt.log
+          cargo test --locked --target $env:TARGET --test ifileoperation --test thao_tac --test tim_nhanh --test tinh_nang --test thung_rac_nho --test thao_o --no-fail-fast -- --ignored --test-threads=1 --nocapture 2>&1 | Tee-Object ckt.log
           $code = $LASTEXITCODE
           "| Mục | Kết quả |`n|---|---|" | Out-File $env:GITHUB_STEP_SUMMARY -Append
           Select-String "^.*(CKT|ĐO) \| (.*)$" ckt.log | ForEach-Object { "| $($_.Matches[0].Groups[2].Value) |" } | Out-File $env:GITHUB_STEP_SUMMARY -Append
@@ -107,6 +107,17 @@ jobs:
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           ./scripts/thay-explorer.ps1
+      - name: Đo tốc độ tìm, so với bản đang phát hành (chỉ đọc)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download v1.7.0 --pattern qcfile.exe --dir ban-cu
+          # PowerShell 5.1, như trên máy người dùng.
+          powershell -ExecutionPolicy Bypass -File scripts/do-tim-kiem.ps1 -Old ban-cu/qcfile.exe -New "target/$env:TARGET/release/qcfile.exe" -Folder "C:\hostedtoolcache\windows\Python" -Runs 3
+          if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
