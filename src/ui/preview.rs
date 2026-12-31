@@ -450,7 +450,7 @@ fn draw_picture(
         AlphaFormat: AC_SRC_ALPHA as u8,
         ..Default::default()
     };
-    // Vừa trộn vừa thu nhỏ thì Windows làm mép hình lấm tấm màu lạ, nên trộn với nền ở cỡ gốc trước.
+    // Trộn với nền ở cỡ gốc rồi mới thu nhỏ, để mép hình mịn.
     // SAFETY: hình do khung giữ, đang không nằm trong DC nào khác; DC và ảnh tạm hủy ngay sau khi vẽ.
     unsafe {
         let from = CreateCompatibleDC(Some(dc));

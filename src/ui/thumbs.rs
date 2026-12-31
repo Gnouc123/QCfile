@@ -402,9 +402,27 @@ fn points(picture: &Picture) -> Option<(Vec<u32>, i32, i32)> {
     Some((points, width, height))
 }
 
+/// `AlphaBlend` cần màu đã nhân với độ đục. Windows có khi đưa màu chưa nhân: cộng vào nền thì tràn
+/// số, mép hình lấm tấm xanh, tím. Màu lớn hơn độ đục là dấu hiệu chắc chắn chưa nhân.
+fn premultiply(points: &mut [u32]) {
+    let raw = |point: &u32| {
+        let [blue, green, red, alpha] = point.to_le_bytes();
+        blue.max(green).max(red) > alpha
+    };
+    if !points.iter().any(raw) {
+        return;
+    }
+    for point in points {
+        let [blue, green, red, alpha] = point.to_le_bytes();
+        let scaled = |part: u8| ((u32::from(part) * u32::from(alpha) + 127) / 255) as u8;
+        *point = u32::from_le_bytes([scaled(blue), scaled(green), scaled(red), alpha]);
+    }
+}
+
 /// Bản chép của một hình với phần độ đục đúng, và ngang, dọc.
 pub fn clean(picture: &Picture) -> Option<(Picture, i32, i32)> {
-    let (points, width, height) = points(picture)?;
+    let (mut points, width, height) = points(picture)?;
+    premultiply(&mut points);
     let copy = canvas(width, height, |target| target.copy_from_slice(&points))?;
     Some((copy, width, height))
 }
@@ -423,4 +441,21 @@ fn centered(picture: &Picture, pixels: i32) -> Option<Picture> {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::premultiply;
+
+    #[test]
+    fn mau_nhan_voi_do_duc() {
+        // Chưa nhân: nhân cả hình.
+        let mut raw = [0x80FF_FF00, 0xFF12_3456, 0x00FF_FFFF];
+        premultiply(&mut raw);
+        assert_eq!(raw, [0x8080_8000, 0xFF12_3456, 0]);
+        // Đã nhân: giữ nguyên.
+        let mut done = [0x8080_4000, 0xFF12_3456, 0];
+        premultiply(&mut done);
+        assert_eq!(done, [0x8080_4000, 0xFF12_3456, 0]);
+    }
 }
