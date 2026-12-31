@@ -428,7 +428,7 @@ pub fn draw_crumbs(header: &NMHDR, lparam: LPARAM) -> Option<isize> {
                     area.left += px(4);
                     if let Some(name) = text.strip_suffix(crumbs::ARROW) {
                         let arrow = RECT {
-                            left: area.right - px(14),
+                            left: area.right - px(crumbs::ARROW_WIDTH),
                             ..area
                         };
                         canvas.glyph(glyph::RIGHT, arrow, fonts.symbol_small, colors.dim);

@@ -19,11 +19,12 @@ use windows::{
                 LVS_EX_FULLROWSELECT, LVS_OWNERDATA, LVS_REPORT, LVS_SHAREIMAGELISTS,
                 LVS_SHOWSELALWAYS, LVSIL_SMALL, SB_SETPARTS, SB_SETTEXTW, STATUSCLASSNAMEW,
                 TBSTYLE_FLAT, TBSTYLE_LIST, TCIF_TEXT, TCITEMW, TCM_DELETEALLITEMS,
-                TCM_GETITEMRECT, TCM_INSERTITEMW, TCM_SETCURSEL, TCM_SETITEMSIZE, TCM_SETPADDING,
-                TCS_FOCUSNEVER, TOOLBARCLASSNAMEW, TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS,
-                TTM_ADDTOOLW, TTS_ALWAYSTIP, TTTOOLINFOW, TVS_FULLROWSELECT, TVS_HASBUTTONS,
-                TVS_LINESATROOT, TVS_NOHSCROLL, TVS_SHOWSELALWAYS, TVS_TRACKSELECT, WC_BUTTONW,
-                WC_EDITW, WC_LISTVIEWW, WC_STATICW, WC_TABCONTROLW, WC_TREEVIEWW,
+                TCM_GETITEMRECT, TCM_INSERTITEMW, TCM_SETCURSEL, TCM_SETITEMSIZE,
+                TCM_SETMINTABWIDTH, TCM_SETPADDING, TCS_FOCUSNEVER, TOOLBARCLASSNAMEW,
+                TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTS_ALWAYSTIP,
+                TTTOOLINFOW, TVS_FULLROWSELECT, TVS_HASBUTTONS, TVS_LINESATROOT, TVS_NOHSCROLL,
+                TVS_SHOWSELALWAYS, TVS_TRACKSELECT, WC_BUTTONW, WC_EDITW, WC_LISTVIEWW, WC_STATICW,
+                WC_TABCONTROLW, WC_TREEVIEWW,
             },
             Input::KeyboardAndMouse::{EnableWindow, SetFocus},
             WindowsAndMessaging::{
@@ -411,6 +412,8 @@ impl Ui {
         // Cấp cuối của dãy thư mục vẽ chữ đậm, nên đo mọi cấp bằng chữ đậm cho đủ chỗ.
         send(self.crumbs, WM_SETFONT, theme::fonts().strong.0 as usize, 1);
         // Đệm hai đầu 16, cộng 3 điểm hở giữa hai tab.
+        // Mặc định Windows bắt mọi tab rộng bằng nhau một mức, làm tab "+" quá rộng.
+        send(self.tabs, TCM_SETMINTABWIDTH, 0, self.scale(29) as isize);
         send(self.tabs, TCM_SETPADDING, 0, self.scale(17) as isize);
         send(
             self.tabs,

@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use windows::Win32::Foundation::{COLORREF, RECT};
+use windows::Win32::Foundation::{COLORREF, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::{PCWSTR, w};
 
@@ -450,6 +450,21 @@ fn line_height(font: HFONT) -> i32 {
         let _ = DeleteDC(dc);
     }
     size.tmHeight
+}
+
+/// Bề rộng của một đoạn chữ.
+pub fn text_width(font: HFONT, text: &str) -> i32 {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut size = SIZE::default();
+    // SAFETY: như `line_height`.
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let old = SelectObject(dc, font.into());
+        let _ = GetTextExtentPoint32W(dc, &units, &mut size);
+        SelectObject(dc, old);
+        let _ = DeleteDC(dc);
+    }
+    size.cx
 }
 
 /// Mã các ký hiệu trong Segoe MDL2 Assets.

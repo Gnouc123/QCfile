@@ -21,6 +21,7 @@ public static class Gm {
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr w, ref Point at);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern int GetDpiForWindow(IntPtr w);
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr kind);
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool SetScale(uint action, int steps, IntPtr none, uint flags);
     [DllImport("user32.dll")] public static extern uint GetSysColor(int index);
     [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr process, uint kind);
@@ -33,6 +34,8 @@ public static class Gm {
     }
 }
 "@
+# Để số đo và ảnh chụp là điểm ảnh thật khi phóng màn hình.
+[Gm]::SetThreadDpiAwarenessContext([IntPtr]-4) | Out-Null
 New-Item $Out -ItemType Directory -Force | Out-Null
 $shots = (Resolve-Path $Out).Path
 $folder = "C:\Công việc"
