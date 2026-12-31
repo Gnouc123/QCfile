@@ -19,6 +19,8 @@ public static class Gm {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr w, uint m, IntPtr a, string text);
     [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)] static extern IntPtr GetText(IntPtr w, uint m, IntPtr a, StringBuilder text);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint m, IntPtr a, IntPtr b);
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] public static extern IntPtr Ask(IntPtr w, uint m, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr w, ref Point at);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -105,12 +107,12 @@ function Test-Places([string]$Name) {
         "$(if ($null -ne $far) { "LỆCH" } else { "ĐẠT" }) | $Name, $($item.Key): x y rộng cao = $seen, cần $need" | Out-Host
     }
 }
-function Save-Look([string]$Name) {
+function Save-Look([string]$Name, [IntPtr]$Window = $main) {
     $frame = New-Object Gm+Rect
-    [Gm]::GetWindowRect($main, [ref]$frame) | Out-Null
+    [Gm]::GetWindowRect($Window, [ref]$frame) | Out-Null
     $image = New-Object Drawing.Bitmap ($frame.Right - $frame.Left), ($frame.Bottom - $frame.Top)
     $graphics = [Drawing.Graphics]::FromImage($image); $dc = $graphics.GetHdc()
-    [Gm]::PrintWindow($main, $dc, 2) | Out-Null
+    [Gm]::PrintWindow($Window, $dc, 2) | Out-Null
     $graphics.ReleaseHdc($dc); $graphics.Dispose()
     $path = Join-Path $shots "giong-mau-$Name.png"
     $image.Save($path)
@@ -245,4 +247,33 @@ foreach ($scale in @(1, 120, "125%"), @(2, 144, "150%")) {
 $app.CloseMainWindow() | Out-Null
 if (-not $app.WaitForExit(8000)) { throw "Đóng cửa sổ mà app không thoát" }
 if ($app.ExitCode -ne 0) { throw "Mã thoát $($app.ExitCode)" }
+
+# Mở lại với nhóm theo loại và khung xem trước, rồi mở hộp Đổi tên hàng loạt, ở cả hai nền.
+foreach ($light in 1, 0) {
+    Set-ItemProperty $personal AppsUseLightTheme $light -Type DWord
+    $tone = if ($light) { "sang" } else { "toi" }
+    "che-do-thu=khong`r`ntab=$folder`r`ncot=360 130 100 70`r`nnhom-theo=loai`r`nxem-truoc=co`r`n" | Set-Content (Join-Path $env:QCFILE_DU_LIEU "cai-dat.txt") -NoNewline -Encoding utf8
+    $app = Start-Process (Resolve-Path $Exe).Path -PassThru
+    $clock.Restart()
+    while ($app.MainWindowHandle -eq 0) { if ($clock.Elapsed.TotalSeconds -gt 15) { throw "Không thấy cửa sổ" }; Start-Sleep -Milliseconds 20; $app.Refresh() }
+    $main = $app.MainWindowHandle
+    while ([Gm]::Text((Child "msctls_statusbar32")) -notlike "13 mục*") { if ($clock.Elapsed.TotalSeconds -gt 25) { throw "Danh sách chưa đủ 13 mục" }; Start-Sleep -Milliseconds 50 }
+    [Gm]::MoveWindow($main, 10, 10, 1000, 640, $true) | Out-Null
+    [Gm]::SetForegroundWindow($main) | Out-Null
+    Tap 36; Tap 40; Tap 40; Start-Sleep -Milliseconds 900
+    (Save-Look "nhom-$tone").Dispose()
+    Send-Command 31
+    [Gm]::PostMessageW($main, 0x111, [IntPtr]120, [IntPtr]::Zero) | Out-Null
+    $clock.Restart()
+    while (($box = [Gm]::FindWindow("QCfileBatch", [NullString]::Value)) -eq [IntPtr]::Zero) { if ($clock.Elapsed.TotalSeconds -gt 8) { throw "Không mở được hộp Đổi tên hàng loạt" }; Start-Sleep -Milliseconds 50 }
+    Start-Sleep -Milliseconds 400
+    foreach ($key in 65, 66) { Tap $key }
+    Start-Sleep -Milliseconds 300
+    (Save-Look "doi-ten-nhieu-$tone" $box).Dispose()
+    [Gm]::PostMessageW($box, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    Start-Sleep -Milliseconds 300
+    $app.CloseMainWindow() | Out-Null
+    if (-not $app.WaitForExit(8000) -or $app.ExitCode -ne 0) { throw "App không đóng êm sau khi mở hộp đổi tên" }
+}
+Set-ItemProperty $personal AppsUseLightTheme 1 -Type DWord
 if ($bad) { throw "Chưa đúng: $($bad -join '; ')" }

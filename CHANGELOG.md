@@ -1,5 +1,18 @@
 # Nhật ký thay đổi
 
+## 1.10.0
+
+Giao diện mới, thoáng và sáng hơn, có đủ ba bản: sáng, tối, tương phản cao. Tính năng, phím tắt và menu giữ nguyên.
+
+- Tab đang mở liền màu với thanh nút. Các nút Lùi, Tiến, Lên nay là ký hiệu, chỉ chuột vào sẽ hiện tên và phím tắt.
+- Danh sách nằm trong khung bo góc; dòng cao hơn, dòng đang chọn và dòng chuột chỉ vào có nền bo góc chạy hết bề ngang.
+- Cột trái dùng ký hiệu cùng kiểu, mục đang mở in đậm. Bấm mũi tên ở mép phải tiêu đề nhóm để thu gọn hay mở ra.
+- Chuột chỉ vào tab, dòng hay nút nào thì chỗ đó đổi màu.
+- Khung xem trước và hộp Đổi tên hàng loạt theo cùng kiểu.
+- Màn hình phóng 125%, 150%: chữ và khung to theo ngay khi đổi, không phải mở lại app. Icon nhỏ to theo ở lần mở sau.
+
+Đang bật `Thay Explorer.cmd`: mở `Tra ve Explorer.cmd`, thay `qcfile.exe`, rồi mở `Thay Explorer.cmd`.
+
 ## 1.9.0
 
 - Đổi tên file hay thư mục đang được app khác mở: hiện hộp cho biết app nào đang giữ, đóng app đó rồi bấm Thử lại là xong. Trước đây chỉ báo lỗi. Xóa vào Thùng rác đã có hộp này từ trước.

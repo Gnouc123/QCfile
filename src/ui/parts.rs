@@ -14,7 +14,16 @@ use windows::Win32::{
 
 use super::style::{Canvas, Colors, Fonts, Round, glyph, paint, scale};
 
-/// Vẽ nút phẳng trong `NM_CUSTOMDRAW`, bước `CDDS_PREPAINT`. `under` là nền phía sau nút.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Button {
+    /// Không nền, trên thanh nút.
+    Flat,
+    Bordered,
+    /// Nút chính của hộp thoại.
+    Primary,
+}
+
+/// Vẽ nút trong `NM_CUSTOMDRAW`, bước `CDDS_PREPAINT`. `under` là nền phía sau nút.
 ///
 /// # Safety
 /// `info` phải là của nút đang vẽ.
@@ -22,6 +31,7 @@ pub unsafe fn button(
     info: &NMCUSTOMDRAW,
     text: &str,
     glyph: Option<u16>,
+    kind: Button,
     under: u32,
     (colors, fonts): (&Colors, &Fonts),
 ) {
@@ -40,13 +50,46 @@ pub unsafe fn button(
     // SAFETY: DC do thông báo đưa, còn dùng được trong lúc xử lý.
     unsafe {
         paint(info.hdc, area, under, |canvas| {
-            let back = pick(under, colors.hover, colors.pressed);
-            if has_focus {
-                canvas.bordered(area, radius, colors.accent, back, one);
-            } else if back != under {
-                canvas.round(area, radius, Round::All, back);
-            }
-            let ink = if is_off { colors.disabled } else { colors.text };
+            let ink = match kind {
+                Button::Primary => {
+                    let back = if is_off {
+                        colors.line
+                    } else {
+                        pick(colors.accent, colors.accent_hover, colors.accent_pressed)
+                    };
+                    canvas.round(area, radius, Round::All, back);
+                    if has_focus {
+                        let ring = inset(area, one);
+                        canvas.bordered(ring, radius - one, colors.on_accent, back, one);
+                    }
+                    colors.on_accent
+                }
+                Button::Bordered => {
+                    let back = pick(colors.card, colors.hover, colors.pressed);
+                    let rim = match () {
+                        () if is_off => colors.line,
+                        () if has_focus => colors.accent,
+                        () => colors.rim,
+                    };
+                    canvas.bordered(area, radius, rim, back, one);
+                    colors.text
+                }
+                Button::Flat => {
+                    let back = pick(under, colors.hover, colors.pressed);
+                    if has_focus {
+                        canvas.bordered(area, radius, colors.accent, back, one);
+                    } else if back != under {
+                        canvas.round(area, radius, Round::All, back);
+                    }
+                    colors.text
+                }
+            };
+            let ink = if is_off { colors.disabled } else { ink };
+            let font = if kind == Button::Primary {
+                fonts.strong
+            } else {
+                fonts.normal
+            };
             let mut words = area;
             if let Some(code) = glyph {
                 let mut place = area;
@@ -57,8 +100,17 @@ pub unsafe fn button(
                 }
                 canvas.glyph(code, place, fonts.symbol, ink);
             }
-            canvas.label(text, words, fonts.normal, ink, has_line);
+            canvas.label(text, words, font, ink, has_line);
         });
+    }
+}
+
+fn inset(area: RECT, by: i32) -> RECT {
+    RECT {
+        left: area.left + by,
+        top: area.top + by,
+        right: area.right - by,
+        bottom: area.bottom - by,
     }
 }
 
@@ -192,7 +244,7 @@ pub unsafe fn set_head_height(lparam: LPARAM, height: i32) {
     }
 }
 
-/// Một ô ở đầu cột.
+/// Một ô ở đầu cột. `margin` là chỗ trống hai đầu chữ.
 ///
 /// # Safety
 /// `info` phải là của đầu cột đang vẽ, bước `CDDS_ITEMPREPAINT`.
@@ -200,6 +252,7 @@ pub unsafe fn head(
     info: &NMCUSTOMDRAW,
     text: &str,
     is_number: bool,
+    margin: i32,
     (colors, fonts): (&Colors, &Fonts),
 ) {
     let area = info.rc;
@@ -210,8 +263,8 @@ pub unsafe fn head(
             head_line(canvas, area, colors, fonts.dpi);
             let is_hot = info.uItemState.0 & (CDIS_HOT.0 | CDIS_SELECTED.0) != 0;
             let words = RECT {
-                left: area.left + px(10),
-                right: area.right - px(10),
+                left: area.left + px(margin),
+                right: area.right - px(margin),
                 bottom: area.bottom - px(4),
                 ..area
             };

@@ -472,8 +472,11 @@ extern "system" fn procedure(
         WM_NOTIFY => {
             // SAFETY: WM_NOTIFY luôn đi với NMHDR; LVN_GETDISPINFOW luôn đi với NMLVDISPINFOW.
             unsafe {
-                if (*(lparam.0 as *const NMHDR)).code == LVN_GETDISPINFOW {
+                let header = &*(lparam.0 as *const NMHDR);
+                if header.code == LVN_GETDISPINFOW {
                     fill_row(&mut *(lparam.0 as *mut NMLVDISPINFOW));
+                } else if [IDOK.0, IDCANCEL.0].contains(&(header.idFrom as i32)) {
+                    return LRESULT(theme::draw_button(header, lparam).unwrap_or(0));
                 }
             }
         }

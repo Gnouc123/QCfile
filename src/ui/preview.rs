@@ -9,19 +9,20 @@ use windows::{
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::{
-            AC_SRC_ALPHA, AC_SRC_OVER, AlphaBlend, BLENDFUNCTION, BeginPaint, CreateCompatibleDC,
-            DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_PATH_ELLIPSIS, DeleteDC, EndPaint, HALFTONE, HDC,
-            HGDIOBJ, InvalidateRect, PAINTSTRUCT, SelectObject, SetStretchBltMode,
+            AC_SRC_ALPHA, AC_SRC_OVER, AlphaBlend, BLENDFUNCTION, BeginPaint,
+            CreateCompatibleBitmap, CreateCompatibleDC, DT_CENTER, DT_LEFT, DT_NOPREFIX,
+            DT_PATH_ELLIPSIS, DeleteDC, DeleteObject, EndPaint, HALFTONE, HDC, HGDIOBJ,
+            InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
         },
         UI::{
             Controls::{EM_SETLIMITTEXT, WC_EDITW, WC_STATICW},
             WindowsAndMessaging::{
                 CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, ES_AUTOVSCROLL,
                 ES_MULTILINE, ES_READONLY, GetClientRect, HMENU, IDC_ARROW, LoadCursorW,
-                MoveWindow, RegisterClassExW, SW_HIDE, SW_SHOW, SendMessageW, SetWindowTextW,
-                ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CTLCOLORSTATIC, WM_ERASEBKGND,
-                WM_GETFONT, WM_PAINT, WM_SETFONT, WM_SIZE, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN,
-                WS_CLIPSIBLINGS, WS_VSCROLL,
+                MoveWindow, RegisterClassExW, SW_HIDE, SW_SHOW, SetWindowTextW, ShowWindow,
+                WINDOW_EX_STYLE, WINDOW_STYLE, WM_CTLCOLORSTATIC, WM_ERASEBKGND, WM_PAINT,
+                WM_SETFONT, WM_SIZE, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+                WS_VSCROLL,
             },
         },
     },
@@ -32,6 +33,7 @@ use super::{
     controls::send,
     list,
     previewer::{Ask, Loaded, Previewer},
+    style::{gdi, scale},
     theme, thumbs, with,
     worker::Mailbox,
 };
@@ -295,17 +297,16 @@ fn client(window: HWND) -> RECT {
     area
 }
 
-fn line_height(window: HWND) -> i32 {
-    // SAFETY: hàm không có điều kiện gì; lỗi thì trả về 0.
-    let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(window) } as i32;
-    20 * dpi.max(48) / 96
+/// Đổi số đo ở 96 DPI sang điểm ảnh.
+fn px(value: i32) -> i32 {
+    scale(value, theme::fonts().dpi)
 }
 
 /// Phần dành cho nội dung, phía trên các dòng chi tiết. Luôn chừa đủ năm dòng để nội dung không nhảy
 /// chỗ khi đổi file.
 fn content_size(window: HWND) -> (i32, i32) {
     let area = client(window);
-    let lines = line_height(window) * 5 + 12;
+    let lines = px(20) * 5 + px(12);
     (area.right, (area.bottom - lines).max(0))
 }
 
@@ -362,12 +363,9 @@ fn draw(window: HWND, dc: HDC) {
     let [text, faint, back] = theme::content_colors();
     let area = client(window);
     let (width, height) = content_size(window);
-    let list = with(|app| app.ui.list).unwrap_or_default();
-    // SAFETY: phông do danh sách giữ, sống lâu hơn lần vẽ này; trả lại phông cũ trước khi xong.
-    let old = unsafe {
-        let font = SendMessageW(list, WM_GETFONT, None, None);
-        SelectObject(dc, HGDIOBJ(font.0 as *mut _))
-    };
+    let fonts = theme::fonts();
+    // SAFETY: phông sống lâu hơn lần vẽ này; trả lại phông cũ trước khi xong.
+    let old = unsafe { SelectObject(dc, fonts.normal.into()) };
     pane(|pane| {
         let covered = matches!(pane.shown, Shown::Text | Shown::Hosted(_));
         let mut free = area;
@@ -376,9 +374,9 @@ fn draw(window: HWND, dc: HDC) {
         }
         theme::fill(dc, &free, back);
         let middle = RECT {
-            left: 8,
+            left: px(6),
             top: 0,
-            right: width - 8,
+            right: width - px(6),
             bottom: height,
         };
         match &pane.shown {
@@ -391,17 +389,32 @@ fn draw(window: HWND, dc: HDC) {
             }
             _ => {}
         }
-        let step = line_height(window);
+        if !pane.lines.is_empty() {
+            let line = RECT {
+                left: px(6),
+                top: height + px(2),
+                right: area.right - px(6),
+                bottom: height + px(2) + px(1),
+            };
+            theme::fill(dc, &line, gdi(theme::colors().line));
+        }
+        let step = px(20);
         for (index, line) in pane.lines.iter().enumerate() {
-            let top = height + 6 + step * index as i32;
+            let top = height + px(8) + step * index as i32;
             let place = RECT {
-                left: 8,
+                left: px(6),
                 top,
-                right: area.right - 8,
+                right: area.right - px(6),
                 bottom: top + step,
             };
             let line: Vec<u16> = line.encode_utf16().collect();
-            let color = if index == 0 { text } else { faint };
+            let (font, color) = if index == 0 {
+                (fonts.strong, text)
+            } else {
+                (fonts.normal, faint)
+            };
+            // SAFETY: như trên.
+            unsafe { SelectObject(dc, font.into()) };
             theme::write(
                 dc,
                 &line,
@@ -437,24 +450,40 @@ fn draw_picture(
         AlphaFormat: AC_SRC_ALPHA as u8,
         ..Default::default()
     };
-    // SAFETY: hình do khung giữ, đang không nằm trong DC nào khác; DC tạm hủy ngay sau khi vẽ.
+    // Trộn với nền ở cỡ gốc rồi mới thu nhỏ, để mép hình mịn.
+    // SAFETY: hình do khung giữ, đang không nằm trong DC nào khác; DC và ảnh tạm hủy ngay sau khi vẽ.
     unsafe {
         let from = CreateCompatibleDC(Some(dc));
         let old = SelectObject(from, HGDIOBJ(picture.handle().0));
+        let flat = CreateCompatibleDC(Some(dc));
+        let sheet = CreateCompatibleBitmap(dc, wide, high);
+        let old_sheet = SelectObject(flat, sheet.into());
+        let whole = RECT {
+            left: 0,
+            top: 0,
+            right: wide,
+            bottom: high,
+        };
+        theme::fill(flat, &whole, gdi(theme::colors().card));
+        let _ = AlphaBlend(flat, 0, 0, wide, high, from, 0, 0, wide, high, blend);
         SetStretchBltMode(dc, HALFTONE);
-        let _ = AlphaBlend(
+        let (left, top) = ((width - to_wide) / 2, (height - to_high) / 2);
+        let _ = StretchBlt(
             dc,
-            (width - to_wide) / 2,
-            (height - to_high) / 2,
+            left,
+            top,
             to_wide,
             to_high,
-            from,
+            Some(flat),
             0,
             0,
             wide,
             high,
-            blend,
+            SRCCOPY,
         );
+        SelectObject(flat, old_sheet);
+        let _ = DeleteObject(sheet.into());
+        let _ = DeleteDC(flat);
         SelectObject(from, old);
         let _ = DeleteDC(from);
     }
