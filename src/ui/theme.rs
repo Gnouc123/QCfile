@@ -14,10 +14,9 @@ use windows::{
             Gdi::{
                 BeginPaint, DC_BRUSH, DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
                 DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DrawTextW, EndPaint, FillRect,
-                GetDC, GetStockObject, HBRUSH, HDC, HGDIOBJ, InvalidateRect, MapWindowPoints,
-                PAINTSTRUCT, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow,
-                ReleaseDC, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor, SetTextColor,
-                TRANSPARENT,
+                GetDC, GetStockObject, HBRUSH, HDC, HGDIOBJ, InvalidateRect, PAINTSTRUCT,
+                RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow, ReleaseDC,
+                SelectObject, SetBkColor, SetBkMode, SetDCBrushColor, SetTextColor, TRANSPARENT,
             },
         },
         System::{
@@ -32,15 +31,15 @@ use windows::{
                 EM_GETRECT, HDF_JUSTIFYMASK, HDF_RIGHT, HDF_SORTDOWN, HDF_SORTUP, HDI_FORMAT,
                 HDI_TEXT, HDITEMW, HDM_GETITEMCOUNT, HDM_GETITEMRECT, HDM_GETITEMW, LVM_GETHEADER,
                 LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, NM_CUSTOMDRAW, NMCUSTOMDRAW,
-                NMHDR, SB_GETRECT, SB_GETTEXTLENGTHW, SB_GETTEXTW, SetWindowTheme,
-                TB_GETBUTTONTEXTW, TCIF_TEXT, TCITEMW, TCM_GETCURSEL, TCM_GETITEMCOUNT,
-                TCM_GETITEMRECT, TCM_GETITEMW, TVM_SETBKCOLOR, TVM_SETTEXTCOLOR,
+                NMHDR, SB_GETTEXTLENGTHW, SB_GETTEXTW, SetWindowTheme, TB_GETBUTTONTEXTW,
+                TCHITTESTINFO, TCIF_TEXT, TCITEMW, TCM_GETCURSEL, TCM_GETITEMCOUNT,
+                TCM_GETITEMRECT, TCM_GETITEMW, TCM_HITTEST, TVM_SETBKCOLOR, TVM_SETTEXTCOLOR,
+                WM_MOUSELEAVE,
             },
             Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::{
-                GetClientRect, GetDlgItem, GetWindowRect, SPI_GETHIGHCONTRAST,
-                SystemParametersInfoW, WM_CTLCOLOREDIT, WM_ERASEBKGND, WM_GETFONT, WM_NOTIFY,
-                WM_PAINT,
+                GetClientRect, SPI_GETHIGHCONTRAST, SystemParametersInfoW, WM_CTLCOLOREDIT,
+                WM_ERASEBKGND, WM_GETFONT, WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT,
             },
         },
     },
@@ -49,9 +48,10 @@ use windows::{
 
 use super::{
     controls::{ID_FILTER, ID_LIST, ID_STATUS, ID_TABS, Ui, send, text_of},
+    crumbs,
     menus::Command,
     parts,
-    style::{Canvas, Colors, DARK, Fonts, LIGHT, Round, gdi, paint, scale},
+    style::{Canvas, Colors, DARK, Fonts, LIGHT, Round, gdi, glyph, paint, scale},
 };
 
 /// Lời gợi ý trong ô lọc khi chưa gõ gì.
@@ -59,6 +59,8 @@ pub const FILTER_HINT: PCWSTR = w!("Tìm trong thư mục này");
 
 thread_local! {
     static COLORS: Cell<Colors> = const { Cell::new(LIGHT) };
+    /// Tab đang được chỉ chuột vào; -1 là không có.
+    static HOT_TAB: Cell<isize> = const { Cell::new(-1) };
     static FONTS: RefCell<Rc<Fonts>> = RefCell::new(Rc::new(Fonts::new(96)));
 }
 
@@ -359,32 +361,6 @@ pub fn erase(window: HWND, dc: WPARAM) {
     fill(HDC(dc.0 as *mut _), &client(window), gdi(colors().back));
 }
 
-/// Nền cửa sổ chính: thanh nút có màu riêng. Hỏi chỗ của các control chứ không hỏi `APP`, vì Windows
-/// có thể xin vẽ nền ngay trong lúc app đang xếp chỗ.
-pub fn erase_main(window: HWND, dc: WPARAM) {
-    erase(window, dc);
-    let place = |id: usize| {
-        let mut area = RECT::default();
-        // SAFETY: `area` là biến cục bộ, gồm đúng hai điểm; control không có thì khung rỗng.
-        unsafe {
-            if let Ok(control) = GetDlgItem(Some(window), id as i32) {
-                let _ = GetWindowRect(control, &mut area);
-            }
-            let corners = std::slice::from_raw_parts_mut((&raw mut area).cast::<POINT>(), 2);
-            MapWindowPoints(None, Some(window), corners);
-        }
-        area
-    };
-    let (tabs, button) = (place(ID_TABS), place(Command::Back.id()));
-    let bar = RECT {
-        top: tabs.bottom,
-        // Khoảng hở dưới nút bằng khoảng hở trên nút.
-        bottom: button.bottom + (button.top - tabs.bottom),
-        ..client(window)
-    };
-    fill(HDC(dc.0 as *mut _), &bar, gdi(colors().card));
-}
-
 pub fn write(dc: HDC, text: &[u16], mut area: RECT, color: COLORREF, format: DRAW_TEXT_FORMAT) {
     let end = text
         .iter()
@@ -440,12 +416,28 @@ pub fn draw_crumbs(header: &NMHDR, lparam: LPARAM) -> Option<isize> {
             let bar = client(header.hwndFrom);
             let mut area = info.rc;
             (area.top, area.bottom) = (bar.top, bar.bottom);
-            let back = if hot { colors.hover } else { colors.card };
+            let text = string(&text);
+            let fonts = fonts();
+            let px = |value| scale(value, fonts.dpi);
             // SAFETY: DC đang dùng để vẽ nút này.
             unsafe {
-                paint(info.hdc, area, back, |canvas| {
-                    let font = fonts().normal;
-                    canvas.text(&string(&text), area, font, colors.text, DT_CENTER);
+                paint(info.hdc, area, colors.card, |canvas| {
+                    if hot {
+                        canvas.round(area, px(6), Round::All, colors.hover);
+                    }
+                    area.left += px(4);
+                    if let Some(name) = text.strip_suffix(crumbs::ARROW) {
+                        let arrow = RECT {
+                            left: area.right - px(crumbs::ARROW_WIDTH),
+                            ..area
+                        };
+                        canvas.glyph(glyph::RIGHT, arrow, fonts.symbol_small, colors.dim);
+                        area.right = arrow.left;
+                        canvas.text(name, area, fonts.normal, colors.dim, DT_LEFT);
+                    } else {
+                        let format = DT_LEFT | DT_END_ELLIPSIS;
+                        canvas.text(&text, area, fonts.strong, colors.text, format);
+                    }
                 });
             }
             Some(CDRF_SKIPDEFAULT as isize)
@@ -467,6 +459,24 @@ extern "system" fn paint_control(
     // thông điệp và chỉ dùng trong lúc xử lý.
     unsafe {
         match message {
+            WM_MOUSEMOVE | WM_MOUSELEAVE if id == ID_TABS => {
+                let mut hot = -1;
+                if message == WM_MOUSEMOVE {
+                    parts::watch_leave(window);
+                    let mut info = TCHITTESTINFO {
+                        pt: POINT {
+                            x: i32::from(lparam.0 as i16),
+                            y: i32::from((lparam.0 >> 16) as i16),
+                        },
+                        ..Default::default()
+                    };
+                    hot = send(window, TCM_HITTEST, 0, &raw mut info as isize);
+                }
+                if HOT_TAB.replace(hot) != hot {
+                    let _ = InvalidateRect(Some(window), None, false);
+                }
+                DefSubclassProc(window, message, wparam, lparam)
+            }
             WM_PAINT if id == ID_FILTER => {
                 let result = DefSubclassProc(window, message, wparam, lparam);
                 draw_hint(window);
@@ -581,9 +591,18 @@ pub fn draw_button(header: &NMHDR, lparam: LPARAM) -> Option<isize> {
     if info.dwDrawStage != CDDS_PREPAINT {
         return Some(CDRF_DODEFAULT as isize);
     }
-    let (colors, label) = (colors(), text_of(header.hwndFrom));
+    let label = text_of(header.hwndFrom);
+    // Ba nút đi lại chỉ hiện ký hiệu; tên thật để trình đọc màn hình đọc.
+    let (text, code) = match header.idFrom {
+        id if id == Command::Back.id() => ("", glyph::BACK),
+        id if id == Command::Forward.id() => ("", glyph::FORWARD),
+        id if id == Command::Up.id() => ("", glyph::UP),
+        id if id == Command::FindMenu.id() => (&*label, glyph::FILTER),
+        _ => (&*label, glyph::MENU),
+    };
+    let colors = colors();
     // SAFETY: `info` là của nút đang vẽ.
-    unsafe { parts::button(info, &label, colors.card, (&colors, &fonts())) };
+    unsafe { parts::button(info, text, Some(code), colors.card, (&colors, &fonts())) };
     Some(CDRF_SKIPDEFAULT as isize)
 }
 
@@ -622,7 +641,8 @@ fn draw_tabs(window: HWND, dc: HDC) {
     let (colors, fonts) = (colors(), fonts());
     let selected = send(window, TCM_GETCURSEL, 0, 0);
     let draw = |canvas: &Canvas| {
-        for index in 0..send(window, TCM_GETITEMCOUNT, 0, 0) {
+        let count = send(window, TCM_GETITEMCOUNT, 0, 0);
+        for index in 0..count {
             let mut area = RECT::default();
             let mut text = [0u16; 128];
             let mut item = TCITEMW {
@@ -638,13 +658,22 @@ fn draw_tabs(window: HWND, dc: HDC) {
                 &raw mut area as isize,
             );
             send(window, TCM_GETITEMW, index as usize, &raw mut item as isize);
-            area.bottom = all.bottom;
+            // Khoảng hở giữa hai tab.
+            area.right -= scale(3, fonts.dpi);
+            let radius = scale(7, fonts.dpi);
             let (font, ink) = if index == selected {
-                canvas.round(area, scale(7, fonts.dpi), Round::Top, colors.card);
+                canvas.round(area, radius, Round::Top, colors.card);
                 (fonts.strong, colors.text)
             } else {
+                if index == HOT_TAB.get() {
+                    canvas.round(area, radius, Round::Top, colors.hover);
+                }
                 (fonts.normal, colors.dim)
             };
+            if index == count - 1 {
+                canvas.glyph(glyph::ADD, area, fonts.symbol_small, ink);
+                continue;
+            }
             let format = DT_CENTER | DT_END_ELLIPSIS;
             canvas.text(&string(&text), area, font, ink, format);
         }
@@ -655,19 +684,20 @@ fn draw_tabs(window: HWND, dc: HDC) {
 
 fn draw_status(window: HWND, dc: HDC) {
     let (colors, fonts) = (colors(), fonts());
+    let all = client(window);
+    let px = |value| scale(value, fonts.dpi);
+    let middle = all.right / 3;
     let draw = |canvas: &Canvas| {
-        for part in 0..2usize {
-            let mut area = RECT::default();
+        for (part, left, right) in [(0, px(14), middle - px(8)), (1, middle, all.right - px(14))] {
             // Dòng trạng thái có thể chứa tên thư mục, nên chừa đủ chỗ cho đường dẫn dài.
             let length = send(window, SB_GETTEXTLENGTHW, part, 0) & 0xFFFF;
             let mut text = vec![0u16; length as usize + 1];
-            send(window, SB_GETRECT, part, &raw mut area as isize);
             send(window, SB_GETTEXTW, part, text.as_mut_ptr() as isize);
-            area.left += 4;
+            let area = RECT { left, right, ..all };
             let format = DT_LEFT | DT_END_ELLIPSIS;
             canvas.text(&string(&text), area, fonts.small, colors.dim, format);
         }
     };
     // SAFETY: DC của lần vẽ này.
-    unsafe { paint(dc, client(window), colors.back, draw) };
+    unsafe { paint(dc, all, colors.back, draw) };
 }

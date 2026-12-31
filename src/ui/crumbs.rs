@@ -11,10 +11,10 @@ use windows::{
         Graphics::Gdi::ScreenToClient,
         UI::{
             Controls::{
-                BTNS_AUTOSIZE, BTNS_NOPREFIX, BTNS_SHOWTEXT, I_IMAGENONE, NMHDR, NMMOUSE,
-                TB_ADDBUTTONSW, TB_BUTTONCOUNT, TB_BUTTONSTRUCTSIZE, TB_DELETEBUTTON, TB_GETBUTTON,
-                TB_GETITEMRECT, TB_HITTEST, TB_SETBITMAPSIZE, TB_SETBUTTONSIZE, TBBUTTON,
-                TBSTATE_ENABLED,
+                BTNS_NOPREFIX, BTNS_SHOWTEXT, I_IMAGENONE, NMHDR, NMMOUSE, TB_ADDBUTTONSW,
+                TB_BUTTONCOUNT, TB_BUTTONSTRUCTSIZE, TB_DELETEBUTTON, TB_GETBUTTON, TB_GETITEMRECT,
+                TB_HITTEST, TB_SETBITMAPSIZE, TB_SETBUTTONINFOW, TB_SETBUTTONSIZE, TBBUTTON,
+                TBBUTTONINFOW, TBIF_SIZE, TBSTATE_ENABLED,
             },
             WindowsAndMessaging::{GetClientRect, PostMessageW, WM_COMMAND},
         },
@@ -26,13 +26,17 @@ use super::{
     controls::{Ui, send},
     menus::Command,
     notify::cancel_edit,
-    with,
+    style::{scale, text_width},
+    theme, with,
 };
 use crate::model::place;
 
 /// Mã của nút đầu dãy; các nút sau cộng dần theo cấp thư mục.
 const FIRST: usize = 1000;
 const DEEPEST: usize = 1000;
+/// Đuôi chữ của các cấp trước. `theme::draw_crumbs` vẽ mũi tên thay cho nó.
+pub const ARROW: &str = "  ›";
+pub const ARROW_WIDTH: i32 = 14;
 
 thread_local! {
     /// Thư mục đang hiện, để xếp lại khi cửa sổ đổi cỡ.
@@ -86,26 +90,40 @@ pub fn fit(bar: HWND) {
 
 fn fill(bar: HWND, levels: &[PathBuf], hidden: usize) {
     while send(bar, TB_DELETEBUTTON, 0, 0) != 0 {}
+    let fonts = theme::fonts();
     for (index, level) in levels.iter().enumerate().skip(hidden.saturating_sub(1)) {
         let mut text = if index < hidden {
             "…".to_owned()
         } else {
             place::title(level).trim_end_matches('\\').to_owned()
         };
+        // Tự đo: sau khi đổi cỡ màn hình, thanh vẫn đo bằng cỡ cũ và chữ bị cắt.
+        let mut width = scale(8, fonts.dpi);
         if index + 1 < levels.len() {
-            text += "  ›";
+            width += text_width(fonts.normal, &text) + scale(ARROW_WIDTH, fonts.dpi);
+            text += ARROW;
+        } else {
+            width += text_width(fonts.strong, &text);
         }
         let text = HSTRING::from(text);
         let button = TBBUTTON {
             iBitmap: I_IMAGENONE,
             idCommand: (FIRST + index) as i32,
             fsState: TBSTATE_ENABLED as u8,
-            fsStyle: (BTNS_AUTOSIZE | BTNS_SHOWTEXT | BTNS_NOPREFIX) as u8,
+            fsStyle: (BTNS_SHOWTEXT | BTNS_NOPREFIX) as u8,
             iString: text.as_ptr() as isize,
             ..Default::default()
         };
         // Thanh chép chữ lại ngay trong lời gọi.
         send(bar, TB_ADDBUTTONSW, 1, &raw const button as isize);
+        let info = TBBUTTONINFOW {
+            cbSize: size_of::<TBBUTTONINFOW>() as u32,
+            dwMask: TBIF_SIZE,
+            cx: width as u16,
+            ..Default::default()
+        };
+        let id = FIRST + index;
+        send(bar, TB_SETBUTTONINFOW, id, &raw const info as isize);
     }
 }
 

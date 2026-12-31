@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use windows::Win32::Foundation::{COLORREF, RECT};
+use windows::Win32::Foundation::{COLORREF, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::{PCWSTR, w};
 
@@ -360,6 +360,10 @@ impl Canvas<'_> {
     /// Chữ của nút có phím tắt Alt, ví dụ `&Tệp`. Chỉ gạch chân khi `has_line`.
     pub fn label(&self, text: &str, area: RECT, font: HFONT, color: u32, has_line: bool) {
         let mut units: Vec<u16> = text.encode_utf16().collect();
+        // DrawTextW đọc ký tự cuối kể cả khi chuỗi rỗng, nên chuỗi rỗng làm app tắt ngang.
+        if units.is_empty() {
+            return;
+        }
         let mut area = self.inside(area);
         let line = if has_line {
             DRAW_TEXT_FORMAT(0)
@@ -378,6 +382,11 @@ impl Canvas<'_> {
             );
             SelectObject(self.dc(), old);
         }
+    }
+
+    /// Ký hiệu trong Segoe MDL2 Assets, canh giữa ô.
+    pub fn glyph(&self, code: u16, area: RECT, font: HFONT, color: u32) {
+        self.units(&mut [code], area, font, color, DT_CENTER);
     }
 
     fn units(
@@ -430,6 +439,46 @@ fn font(name: PCWSTR, size: i32, weight: i32, quality: FONT_QUALITY, dpi: i32) -
     }
 }
 
+fn line_height(font: HFONT) -> i32 {
+    let mut size = TEXTMETRICW::default();
+    // SAFETY: DC tạm hủy ngay sau khi đo; `size` là biến cục bộ.
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let old = SelectObject(dc, font.into());
+        let _ = GetTextMetricsW(dc, &mut size);
+        SelectObject(dc, old);
+        let _ = DeleteDC(dc);
+    }
+    size.tmHeight
+}
+
+/// Bề rộng của một đoạn chữ.
+pub fn text_width(font: HFONT, text: &str) -> i32 {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut size = SIZE::default();
+    // SAFETY: như `line_height`.
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let old = SelectObject(dc, font.into());
+        let _ = GetTextExtentPoint32W(dc, &units, &mut size);
+        SelectObject(dc, old);
+        let _ = DeleteDC(dc);
+    }
+    size.cx
+}
+
+/// Mã các ký hiệu trong Segoe MDL2 Assets.
+pub mod glyph {
+    pub const BACK: u16 = 0xE72B;
+    pub const FORWARD: u16 = 0xE72A;
+    pub const UP: u16 = 0xE74A;
+    pub const ADD: u16 = 0xE710;
+    pub const SEARCH: u16 = 0xE721;
+    pub const FILTER: u16 = 0xE71C;
+    pub const MENU: u16 = 0xE700;
+    pub const RIGHT: u16 = 0xE76C;
+}
+
 /// Bộ phông của một cửa sổ. Tạo lại khi đổi DPI.
 pub struct Fonts {
     pub dpi: i32,
@@ -438,24 +487,45 @@ pub struct Fonts {
     pub strong: HFONT,
     /// Chữ phụ, 12.
     pub small: HFONT,
+    /// Ký hiệu 16, 14 (kính lúp trong ô tìm) và 10.
+    pub symbol: HFONT,
+    pub symbol_medium: HFONT,
+    pub symbol_small: HFONT,
+    /// Chiều cao một dòng chữ thường, tính theo điểm ảnh.
+    pub line: i32,
 }
 
 impl Fonts {
     pub fn new(dpi: i32) -> Self {
         const SEMIBOLD: i32 = 600;
         let text = |size, weight| font(w!("Segoe UI"), size, weight, CLEARTYPE_QUALITY, dpi);
+        // ClearType làm ký hiệu mảnh bị viền màu.
+        let symbol = |size| font(w!("Segoe MDL2 Assets"), size, 400, ANTIALIASED_QUALITY, dpi);
+        let normal = text(13, 400);
         Self {
             dpi,
-            normal: text(13, 400),
+            normal,
             strong: text(13, SEMIBOLD),
             small: text(12, 400),
+            symbol: symbol(16),
+            symbol_medium: symbol(14),
+            symbol_small: symbol(10),
+            line: line_height(normal),
         }
     }
 }
 
 impl Drop for Fonts {
     fn drop(&mut self) {
-        for font in [self.normal, self.strong, self.small] {
+        let all = [
+            self.normal,
+            self.strong,
+            self.small,
+            self.symbol,
+            self.symbol_medium,
+            self.symbol_small,
+        ];
+        for font in all {
             // SAFETY: phông do `new` tạo; mọi control đã nhận phông khác.
             let _ = unsafe { DeleteObject(font.into()) };
         }
@@ -516,6 +586,49 @@ mod tests {
             [26, 33, 39]
         );
         assert_eq!([mix(0, 0xFFFFFF, 0), mix(0, 0xFFFFFF, 255)], [0, 0xFFFFFF]);
+    }
+
+    /// Ký hiệu nào cũng phải có trong phông của Windows, nếu không thì hiện thành ô vuông.
+    #[test]
+    fn phong_co_du_ky_hieu() {
+        use glyph::*;
+        let codes = [BACK, FORWARD, UP, ADD, SEARCH, FILTER, MENU, RIGHT];
+        let mut found = [0u16; 8];
+        let fonts = Fonts::new(96);
+        // SAFETY: hai mảng dài bằng nhau; DC tạm hủy ngay sau khi hỏi.
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            let old = SelectObject(dc, fonts.symbol.into());
+            let text = PCWSTR(codes.as_ptr());
+            let count = codes.len() as i32;
+            GetGlyphIndicesW(
+                dc,
+                text,
+                count,
+                found.as_mut_ptr(),
+                GGI_MARK_NONEXISTING_GLYPHS,
+            );
+            SelectObject(dc, old);
+            let _ = DeleteDC(dc);
+        }
+        for (code, index) in codes.iter().zip(found) {
+            assert_ne!(index, 0xFFFF, "thiếu ký hiệu {code:04X}");
+        }
+    }
+
+    /// Nút chỉ có ký hiệu gửi chuỗi rỗng: phải vẽ được mà không tắt ngang.
+    #[test]
+    fn ve_chu_rong() {
+        let fonts = Fonts::new(96);
+        // SAFETY: DC tạm, hủy ngay sau khi vẽ.
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            paint(dc, BOX, 0, |canvas| {
+                canvas.label("", BOX, fonts.normal, 0, false);
+                canvas.text("", BOX, fonts.normal, 0, DT_CENTER);
+            });
+            let _ = DeleteDC(dc);
+        }
     }
 
     /// Chữ thường phải đọc được trên mọi nền: tương phản ít nhất 4,5.
