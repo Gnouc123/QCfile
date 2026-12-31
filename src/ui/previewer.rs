@@ -14,7 +14,7 @@ use std::{
 
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, RECT, WPARAM},
+        Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM},
         System::{
             Com::{
                 CLSCTX_LOCAL_SERVER, CLSIDFromString, COINIT_APARTMENTTHREADED, CoCreateInstance,
@@ -38,7 +38,7 @@ use windows::{
     core::{HSTRING, IUnknown, Interface, PWSTR, w},
 };
 
-use super::{Event, theme, thumbs, worker::Mailbox};
+use super::{Event, thumbs, worker::Mailbox};
 use crate::{
     list::content,
     model::{entry::Entry, view::Type},
@@ -63,7 +63,8 @@ pub struct Ask {
     /// Cửa sổ dành cho bộ xem trước, và cạnh của hình cần lấy.
     pub host: isize,
     pub pixels: i32,
-    pub is_dark: bool,
+    /// Màu chữ chính, chữ phụ và nền.
+    pub colors: [COLORREF; 3],
 }
 
 #[derive(Default)]
@@ -297,10 +298,8 @@ impl Hosted {
                 handler,
                 holds_file,
             };
-            if ask.is_dark
-                && let Ok(look) = hosted.handler.cast::<IPreviewHandlerVisuals>()
-            {
-                let [text, _, back] = theme::DARK_CONTENT;
+            if let Ok(look) = hosted.handler.cast::<IPreviewHandlerVisuals>() {
+                let [text, _, back] = ask.colors;
                 let _ = look.SetBackgroundColor(back);
                 let _ = look.SetTextColor(text);
             }

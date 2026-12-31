@@ -22,6 +22,7 @@ mod notify;
 mod open;
 mod opener;
 mod opening;
+mod parts;
 mod places;
 mod preview;
 mod previewer;
@@ -29,6 +30,7 @@ mod search;
 mod shell_host;
 mod shell_menu;
 mod split;
+mod style;
 mod tabs;
 mod theme;
 mod thumbs;
@@ -74,7 +76,7 @@ use windows::{
                 WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DEVICECHANGE,
                 WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_LBUTTONDOWN,
                 WM_LBUTTONUP, WM_MOUSEMOVE, WM_NOTIFY, WM_QUERYENDSESSION, WM_SETCURSOR,
-                WM_SETTINGCHANGE, WM_SIZE,
+                WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOLORCHANGE,
             },
         },
     },
@@ -656,13 +658,13 @@ extern "system" fn window_proc(
                 }
                 return DefWindowProcW(window, message, wparam, lparam);
             }
-            WM_ERASEBKGND if theme::is_dark() => {
-                theme::erase(window, wparam);
+            WM_ERASEBKGND => {
+                theme::erase_main(window, wparam);
                 return LRESULT(1);
             }
-            WM_CTLCOLOREDIT if theme::is_dark() => return LRESULT(theme::input_color(wparam)),
-            WM_CTLCOLORBTN if theme::is_dark() => return LRESULT(theme::window_color(wparam)),
-            WM_SETTINGCHANGE => {
+            WM_CTLCOLOREDIT => return LRESULT(theme::window_color(wparam)),
+            WM_CTLCOLORBTN => return LRESULT(theme::content_color(wparam)),
+            WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => {
                 if let Some(ui) = with(|app| app.ui) {
                     theme::refresh(ui);
                 }
