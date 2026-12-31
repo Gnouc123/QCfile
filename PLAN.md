@@ -172,6 +172,17 @@ tests/            quét mã cấm, bài thử không mất file
 scripts/          tạo dữ liệu nháp, lập bảng kiểm, đo
 ```
 
+### Cách vẽ giao diện (từ 1.10.0)
+
+- `ui/style.rs`: ba bảng màu, phông, ký hiệu và ảnh đệm. Mọi màu và số đo của giao diện chỉ khai ở đây và ở `ui/parts.rs`, viết theo 96 DPI.
+- `ui/parts.rs`: vẽ từng phần: nút, dòng, đầu cột, nhánh cột trái.
+- `ui/frame.rs`: nền cửa sổ chính, ô tìm, khung bo góc quanh danh sách và phần xem trước.
+- `ui/rows.rs`, `ui/places.rs`, `ui/theme.rs`: nhận tin vẽ của từng control rồi gọi `parts`. Control vẫn là của Windows, nên phím, kéo thả và trình đọc màn hình không đổi. Dạng lưới để Windows vẽ.
+- Lúc vẽ không được mượn `APP`: Windows có thể xin vẽ ngay khi `APP` đang được mượn.
+- Không có chuyển động, không có đồng hồ hẹn giờ: đứng yên thì không tốn CPU.
+
+`scripts/giong-mau.ps1` dò màu và số đo, `scripts/do-cuon.ps1` so tốc độ cuộn với bản 1.8.0; cả hai chạy trong CI.
+
 Mỗi file tối đa khoảng 400 dòng. `main.rs` của QCphoto dài 5.453 dòng, rất khó sửa; tránh lặp lại.
 
 ### Luồng

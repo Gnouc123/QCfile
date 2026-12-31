@@ -38,8 +38,8 @@ use windows::{
             },
             Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::{
-                GetClientRect, SPI_GETHIGHCONTRAST, SystemParametersInfoW, WM_CTLCOLOREDIT,
-                WM_ERASEBKGND, WM_GETFONT, WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT,
+                GetClientRect, IDCANCEL, IDOK, SPI_GETHIGHCONTRAST, SystemParametersInfoW,
+                WM_CTLCOLOREDIT, WM_ERASEBKGND, WM_GETFONT, WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT,
             },
         },
     },
@@ -50,7 +50,8 @@ use super::{
     controls::{ID_FILTER, ID_LIST, ID_STATUS, ID_TABS, Ui, send, text_of},
     crumbs,
     menus::Command,
-    parts, rows,
+    parts::{self, Button},
+    rows,
     style::{Canvas, Colors, DARK, Fonts, LIGHT, Round, gdi, glyph, paint, scale},
 };
 
@@ -577,7 +578,7 @@ fn draw_heading(info: &NMCUSTOMDRAW) {
     unsafe { parts::head(info, &label, is_number, (&colors(), &fonts())) };
 }
 
-/// Tự vẽ nút trên thanh nút. `None` là tin khác.
+/// Tự vẽ nút trên thanh nút và ở hộp Đổi tên hàng loạt. `None` là tin khác.
 pub fn draw_button(header: &NMHDR, lparam: LPARAM) -> Option<isize> {
     if header.code != NM_CUSTOMDRAW {
         return None;
@@ -588,6 +589,17 @@ pub fn draw_button(header: &NMHDR, lparam: LPARAM) -> Option<isize> {
         return Some(CDRF_DODEFAULT as isize);
     }
     let label = text_of(header.hwndFrom);
+    let (colors, fonts) = (colors(), fonts());
+    let dialog = match header.idFrom as i32 {
+        id if id == IDOK.0 => Some(Button::Primary),
+        id if id == IDCANCEL.0 => Some(Button::Bordered),
+        _ => None,
+    };
+    if let Some(kind) = dialog {
+        // SAFETY: `info` là của nút đang vẽ.
+        unsafe { parts::button(info, &label, None, kind, colors.back, (&colors, &fonts)) };
+        return Some(CDRF_SKIPDEFAULT as isize);
+    }
     // Ba nút đi lại chỉ hiện ký hiệu; tên thật để trình đọc màn hình đọc.
     let (text, code) = match header.idFrom {
         id if id == Command::Back.id() => ("", glyph::BACK),
@@ -596,9 +608,9 @@ pub fn draw_button(header: &NMHDR, lparam: LPARAM) -> Option<isize> {
         id if id == Command::FindMenu.id() => (&*label, glyph::FILTER),
         _ => (&*label, glyph::MENU),
     };
-    let colors = colors();
+    let look = (&colors, &*fonts);
     // SAFETY: `info` là của nút đang vẽ.
-    unsafe { parts::button(info, text, Some(code), colors.card, (&colors, &fonts())) };
+    unsafe { parts::button(info, text, Some(code), Button::Flat, colors.card, look) };
     Some(CDRF_SKIPDEFAULT as isize)
 }
 
