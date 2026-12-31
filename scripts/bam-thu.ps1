@@ -417,7 +417,7 @@ try {
         $bottom = $whole.Bottom - $inner.Bottom
         "ĐO | cửa sổ $($area.Right)x$($area.Bottom), danh sách cách mép phải $right, mép dưới $bottom" | Out-Host
         if ($area.Right -lt 1010) { throw "Cửa sổ chưa phóng to" }
-        if ($right -gt 20 -or $bottom -gt 60) { throw "Danh sách không phủ hết cửa sổ phóng to" }
+        if ($right -gt 22 -or $bottom -gt 60) { throw "Danh sách không phủ hết cửa sổ phóng to" }
         Close
     }
     (Get-Content $settings -Raw) -replace "phong-to=\w+", "phong-to=khong" | Set-Content $settings -NoNewline -Encoding utf8

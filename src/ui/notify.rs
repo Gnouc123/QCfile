@@ -8,9 +8,9 @@ use windows::Win32::{
             LVIF_STATE, LVM_CANCELEDITLABEL, LVM_GETEDITCONTROL, LVN_BEGINDRAG,
             LVN_BEGINLABELEDITW, LVN_BEGINRDRAG, LVN_COLUMNCLICK, LVN_ENDLABELEDITW,
             LVN_GETDISPINFOW, LVN_ITEMCHANGED, LVN_ODFINDITEMW, LVN_ODSTATECHANGED, NM_CLICK,
-            NM_CUSTOMDRAW, NM_DBLCLK, NM_RCLICK, NM_RETURN, NMHDR, NMLISTVIEW, NMLVDISPINFOW,
-            NMLVFINDITEMW, NMTREEVIEWW, TCHITTESTINFO, TCM_GETCURSEL, TCM_HITTEST, TCN_SELCHANGE,
-            TVN_ITEMEXPANDINGW,
+            NM_CUSTOMDRAW, NM_DBLCLK, NM_KILLFOCUS, NM_RCLICK, NM_RETURN, NM_SETFOCUS, NMHDR,
+            NMLISTVIEW, NMLVDISPINFOW, NMLVFINDITEMW, NMTREEVIEWW, TCHITTESTINFO, TCM_GETCURSEL,
+            TCM_HITTEST, TCN_SELCHANGE, TVN_ITEMEXPANDINGW,
         },
         WindowsAndMessaging::{GetCursorPos, PostMessageW},
     },
@@ -20,9 +20,9 @@ use super::actions::{run, ui};
 use super::{
     WM_RENAME, WM_SELECT_STEM, branches, columns,
     controls::{ID_CRUMBS, ID_LIST, ID_PLACES, ID_TABS, Ui, send},
-    crumbs, dialogs, drag, headings, list,
+    crumbs, dialogs, drag, list,
     menus::{self, Command},
-    places, theme, with,
+    places, rows, theme, with,
 };
 use crate::{model::names, ops::Job};
 
@@ -136,10 +136,22 @@ pub fn notify(header: &NMHDR, lparam: LPARAM) -> Option<isize> {
                 // SAFETY: LVN_ITEMCHANGED luôn đi với NMLISTVIEW.
                 let info = unsafe { &*(lparam.0 as *const NMLISTVIEW) };
                 if info.uChanged.contains(LVIF_STATE) {
+                    match usize::try_from(info.iItem) {
+                        Ok(row) => rows::repaint(header.hwndFrom, row),
+                        Err(_) => rows::repaint_all(header.hwndFrom),
+                    }
                     list::selection_changed(parent(header));
                 }
             }
-            LVN_ODSTATECHANGED => list::selection_changed(parent(header)),
+            LVN_ODSTATECHANGED => {
+                rows::repaint_all(header.hwndFrom);
+                list::selection_changed(parent(header));
+            }
+            // Màu của dòng đang chọn đổi theo con trỏ gõ.
+            NM_SETFOCUS | NM_KILLFOCUS => {
+                rows::repaint_all(header.hwndFrom);
+                return None;
+            }
             LVN_COLUMNCLICK => {
                 // SAFETY: LVN_COLUMNCLICK luôn đi với NMLISTVIEW.
                 let info = unsafe { &*(lparam.0 as *const NMLISTVIEW) };
@@ -147,7 +159,7 @@ pub fn notify(header: &NMHDR, lparam: LPARAM) -> Option<isize> {
                 with(|app| app.sort_by(column));
             }
             NM_DBLCLK => run(Command::Open),
-            NM_CUSTOMDRAW => return headings::draw(ui()?, lparam),
+            NM_CUSTOMDRAW => return rows::draw(ui()?, lparam),
             LVN_BEGINDRAG | LVN_BEGINRDRAG => drag::begin(ui()?),
             LVN_BEGINLABELEDITW => {
                 // SAFETY: LVN_BEGINLABELEDITW luôn đi với NMLVDISPINFOW.

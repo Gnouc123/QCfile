@@ -31,6 +31,8 @@ pub struct Colors {
     pub accent_pressed: u32,
     pub on_accent: u32,
     pub warn: u32,
+    /// Màu mọi chữ và ký hiệu trên nền đang chọn. Chỉ có ở chế độ tương phản cao.
+    pub on_selected: Option<u32>,
     /// Nền của dải chế độ thử, chữ trên đó là `warn`.
     pub banner: u32,
 }
@@ -70,7 +72,13 @@ impl Colors {
             on_accent: on_selected,
             warn: text,
             banner: back,
+            on_selected: Some(on_selected),
         }
+    }
+
+    /// Màu `ink` khi nằm trên dòng này.
+    pub fn ink(&self, ink: u32, is_selected: bool) -> u32 {
+        self.on_selected.filter(|_| is_selected).unwrap_or(ink)
     }
 }
 
@@ -93,6 +101,7 @@ pub const LIGHT: Colors = Colors {
     on_accent: 0xFFFFFF,
     warn: 0x8A4B00,
     banner: 0xFFF4D6,
+    on_selected: None,
 };
 
 pub const DARK: Colors = Colors {
@@ -114,6 +123,7 @@ pub const DARK: Colors = Colors {
     on_accent: 0x0C1A28,
     warn: 0xF2BE6A,
     banner: 0x3F3520,
+    on_selected: None,
 };
 
 /// Đổi `0xRRGGBB` sang kiểu của GDI.

@@ -23,7 +23,7 @@ use windows::{
             Controls::{
                 HIMAGELIST, ILC_COLOR32, ImageList_Add, ImageList_Create, ImageList_Destroy,
                 ImageList_Replace, LV_VIEW_DETAILS, LV_VIEW_ICON, LVM_SETICONSPACING,
-                LVM_SETIMAGELIST, LVM_SETVIEW, LVSIL_NORMAL, LVSIL_SMALL,
+                LVM_SETIMAGELIST, LVM_SETVIEW, LVSIL_NORMAL,
             },
             Shell::{
                 IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_ICONONLY,
@@ -37,7 +37,7 @@ use windows::{
 use super::{
     Event,
     controls::{Ui, send},
-    icons,
+    icons, rows,
     worker::Mailbox,
 };
 use crate::model::{entry::Entry, settings::IconSize};
@@ -143,9 +143,8 @@ impl Ui {
                 (high << 16 | wide) as isize,
             );
         } else {
-            let icons = icons::list_of(size);
             send(self.list, LVM_SETVIEW, LV_VIEW_DETAILS as usize, 0);
-            send(self.list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, icons.0);
+            rows::set_size(*self, size);
             send(self.list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, 0);
         }
         if let Some(old) = old {

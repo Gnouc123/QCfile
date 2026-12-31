@@ -78,6 +78,17 @@ jobs:
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           ./scripts/giong-mau.ps1
+      - name: Cuộn thư mục 20.000 file, so với bản 1.8.0
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        env:
+          QCFILE_MAY_AO: "1"
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          gh release download v1.8.0 --pattern qcfile.exe --dir ban-cu
+          ./scripts/do-cuon.ps1 -Old ban-cu/qcfile.exe
       - uses: actions/upload-artifact@v7
         if: always()
         with:
