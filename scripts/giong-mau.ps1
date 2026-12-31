@@ -70,6 +70,7 @@ $parts = @{
 $filter = [Gm]::FindWindowEx($main, (Child "Edit"), "Edit", [NullString]::Value)
 function Tap([byte]$Key) { foreach ($up in 0, 2) { [Gm]::keybd_event($Key, 0, $up, [IntPtr]::Zero); Start-Sleep -Milliseconds 30 } }
 while ([Gm]::Text($parts.status) -notlike "13 mục*") {
+    if ($app.HasExited) { throw "App tắt ngang, mã $('{0:X8}' -f $app.ExitCode)" }
     if ($clock.Elapsed.TotalSeconds -gt 25) { throw "Danh sách chưa đủ 13 mục: $([Gm]::Text($parts.status))" }
     Start-Sleep -Milliseconds 50
 }

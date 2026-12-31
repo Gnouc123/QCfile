@@ -360,6 +360,10 @@ impl Canvas<'_> {
     /// Chữ của nút có phím tắt Alt, ví dụ `&Tệp`. Chỉ gạch chân khi `has_line`.
     pub fn label(&self, text: &str, area: RECT, font: HFONT, color: u32, has_line: bool) {
         let mut units: Vec<u16> = text.encode_utf16().collect();
+        // DrawTextW đọc ký tự cuối kể cả khi chuỗi rỗng, nên chuỗi rỗng làm app tắt ngang.
+        if units.is_empty() {
+            return;
+        }
         let mut area = self.inside(area);
         let line = if has_line {
             DRAW_TEXT_FORMAT(0)
@@ -594,6 +598,21 @@ mod tests {
         }
         for (code, index) in codes.iter().zip(found) {
             assert_ne!(index, 0xFFFF, "thiếu ký hiệu {code:04X}");
+        }
+    }
+
+    /// Nút chỉ có ký hiệu gửi chuỗi rỗng: phải vẽ được mà không tắt ngang.
+    #[test]
+    fn ve_chu_rong() {
+        let fonts = Fonts::new(96);
+        // SAFETY: DC tạm, hủy ngay sau khi vẽ.
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            paint(dc, BOX, 0, |canvas| {
+                canvas.label("", BOX, fonts.normal, 0, false);
+                canvas.text("", BOX, fonts.normal, 0, DT_CENTER);
+            });
+            let _ = DeleteDC(dc);
         }
     }
 
