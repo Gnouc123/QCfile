@@ -127,7 +127,17 @@ pub fn start(ui: Ui) {
         let _ = unsafe { SetWindowSubclass(control, Some(paint_control), id, 0) };
     }
     COLORS.set(wanted());
-    apply(ui);
+    if is_dark() {
+        apply(ui);
+        return;
+    }
+    // Control mới tạo đã là bản sáng: đặt lại từng cái chỉ làm app mở chậm.
+    // SAFETY: control còn sống; tên giao diện là chuỗi tĩnh.
+    unsafe {
+        let _ = SetWindowTheme(ui.list, w!("Explorer"), None);
+        let _ = SetWindowTheme(ui.places, w!("Explorer"), None);
+    }
+    set_colors(ui);
 }
 
 /// Màu menu cho tiến trình chỉ có menu.
@@ -206,6 +216,17 @@ fn header(ui: Ui) -> HWND {
     HWND(send(ui.list, LVM_GETHEADER, 0, 0) as *mut _)
 }
 
+/// Màu của danh sách và cột trái, phần Windows tự vẽ.
+fn set_colors(ui: Ui) {
+    let colors = colors();
+    let [text, card, back] = [colors.text, colors.card, colors.back].map(|color| gdi(color).0);
+    send(ui.list, LVM_SETBKCOLOR, 0, card as isize);
+    send(ui.list, LVM_SETTEXTBKCOLOR, 0, card as isize);
+    send(ui.list, LVM_SETTEXTCOLOR, 0, text as isize);
+    send(ui.places, TVM_SETBKCOLOR, 0, back as isize);
+    send(ui.places, TVM_SETTEXTCOLOR, 0, text as isize);
+}
+
 fn apply(ui: Ui) {
     let dark = is_dark();
     allow_dark(
@@ -230,8 +251,6 @@ fn apply(ui: Ui) {
     let explorer = pick(w!("DarkMode_Explorer"), w!("Explorer"));
     let button = pick(w!("DarkMode_Explorer"), none);
     let input = pick(w!("DarkMode_CFD"), none);
-    let colors = colors();
-    let [text, card, back] = [colors.text, colors.card, colors.back].map(|color| gdi(color).0);
     // SAFETY: mọi control còn sống, cùng luồng; tên giao diện là chuỗi tĩnh.
     unsafe {
         let title = BOOL::from(dark);
@@ -256,11 +275,7 @@ fn apply(ui: Ui) {
         ] {
             let _ = SetWindowTheme(control, name, None);
         }
-        send(ui.list, LVM_SETBKCOLOR, 0, card as isize);
-        send(ui.list, LVM_SETTEXTBKCOLOR, 0, card as isize);
-        send(ui.list, LVM_SETTEXTCOLOR, 0, text as isize);
-        send(ui.places, TVM_SETBKCOLOR, 0, back as isize);
-        send(ui.places, TVM_SETTEXTCOLOR, 0, text as isize);
+        set_colors(ui);
         let _ = RedrawWindow(
             Some(ui.window),
             None,
