@@ -9,9 +9,10 @@ use windows::{
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::{
-            AC_SRC_ALPHA, AC_SRC_OVER, AlphaBlend, BLENDFUNCTION, BeginPaint, CreateCompatibleDC,
-            DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_PATH_ELLIPSIS, DeleteDC, EndPaint, HALFTONE, HDC,
-            HGDIOBJ, InvalidateRect, PAINTSTRUCT, SelectObject, SetStretchBltMode,
+            AC_SRC_ALPHA, AC_SRC_OVER, AlphaBlend, BLENDFUNCTION, BeginPaint,
+            CreateCompatibleBitmap, CreateCompatibleDC, DT_CENTER, DT_LEFT, DT_NOPREFIX,
+            DT_PATH_ELLIPSIS, DeleteDC, DeleteObject, EndPaint, HALFTONE, HDC, HGDIOBJ,
+            InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
         },
         UI::{
             Controls::{EM_SETLIMITTEXT, WC_EDITW, WC_STATICW},
@@ -449,24 +450,40 @@ fn draw_picture(
         AlphaFormat: AC_SRC_ALPHA as u8,
         ..Default::default()
     };
-    // SAFETY: hình do khung giữ, đang không nằm trong DC nào khác; DC tạm hủy ngay sau khi vẽ.
+    // Vừa trộn vừa thu nhỏ thì Windows làm mép hình lấm tấm màu lạ, nên trộn với nền ở cỡ gốc trước.
+    // SAFETY: hình do khung giữ, đang không nằm trong DC nào khác; DC và ảnh tạm hủy ngay sau khi vẽ.
     unsafe {
         let from = CreateCompatibleDC(Some(dc));
         let old = SelectObject(from, HGDIOBJ(picture.handle().0));
+        let flat = CreateCompatibleDC(Some(dc));
+        let sheet = CreateCompatibleBitmap(dc, wide, high);
+        let old_sheet = SelectObject(flat, sheet.into());
+        let whole = RECT {
+            left: 0,
+            top: 0,
+            right: wide,
+            bottom: high,
+        };
+        theme::fill(flat, &whole, gdi(theme::colors().card));
+        let _ = AlphaBlend(flat, 0, 0, wide, high, from, 0, 0, wide, high, blend);
         SetStretchBltMode(dc, HALFTONE);
-        let _ = AlphaBlend(
+        let (left, top) = ((width - to_wide) / 2, (height - to_high) / 2);
+        let _ = StretchBlt(
             dc,
-            (width - to_wide) / 2,
-            (height - to_high) / 2,
+            left,
+            top,
             to_wide,
             to_high,
-            from,
+            Some(flat),
             0,
             0,
             wide,
             high,
-            blend,
+            SRCCOPY,
         );
+        SelectObject(flat, old_sheet);
+        let _ = DeleteObject(sheet.into());
+        let _ = DeleteDC(flat);
         SelectObject(from, old);
         let _ = DeleteDC(from);
     }

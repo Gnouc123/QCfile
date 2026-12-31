@@ -38,8 +38,9 @@ use windows::{
             },
             Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::{
-                GetClientRect, IDCANCEL, IDOK, SPI_GETHIGHCONTRAST, SystemParametersInfoW,
-                WM_CTLCOLOREDIT, WM_ERASEBKGND, WM_GETFONT, WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT,
+                GetClientRect, GetDlgCtrlID, GetParent, IDCANCEL, IDOK, SPI_GETHIGHCONTRAST,
+                SystemParametersInfoW, WM_CTLCOLOREDIT, WM_ERASEBKGND, WM_GETFONT, WM_MOUSEMOVE,
+                WM_NOTIFY, WM_PAINT,
             },
         },
     },
@@ -574,8 +575,14 @@ fn draw_heading(info: &NMCUSTOMDRAW) {
         label += " ↓";
     }
     let is_number = item.fmt.0 & HDF_JUSTIFYMASK.0 == HDF_RIGHT.0;
-    // SAFETY: `info` là của ô đang vẽ.
-    unsafe { parts::head(info, &label, is_number, (&colors(), &fonts())) };
+    // SAFETY: `info` là của ô đang vẽ; hai hàm kia chỉ đọc.
+    unsafe {
+        // Danh sách ở hộp Đổi tên hàng loạt do Windows vẽ dòng, chữ cách mép 6.
+        let list = GetParent(window).unwrap_or_default();
+        let is_main = GetDlgCtrlID(list) == ID_LIST as i32;
+        let margin = if is_main { 10 } else { 6 };
+        parts::head(info, &label, is_number, margin, (&colors(), &fonts()));
+    }
 }
 
 /// Tự vẽ nút trên thanh nút và ở hộp Đổi tên hàng loạt. `None` là tin khác.

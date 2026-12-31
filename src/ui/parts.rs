@@ -244,7 +244,7 @@ pub unsafe fn set_head_height(lparam: LPARAM, height: i32) {
     }
 }
 
-/// Một ô ở đầu cột.
+/// Một ô ở đầu cột. `margin` là chỗ trống hai đầu chữ.
 ///
 /// # Safety
 /// `info` phải là của đầu cột đang vẽ, bước `CDDS_ITEMPREPAINT`.
@@ -252,6 +252,7 @@ pub unsafe fn head(
     info: &NMCUSTOMDRAW,
     text: &str,
     is_number: bool,
+    margin: i32,
     (colors, fonts): (&Colors, &Fonts),
 ) {
     let area = info.rc;
@@ -262,8 +263,8 @@ pub unsafe fn head(
             head_line(canvas, area, colors, fonts.dpi);
             let is_hot = info.uItemState.0 & (CDIS_HOT.0 | CDIS_SELECTED.0) != 0;
             let words = RECT {
-                left: area.left + px(10),
-                right: area.right - px(10),
+                left: area.left + px(margin),
+                right: area.right - px(margin),
                 bottom: area.bottom - px(4),
                 ..area
             };
