@@ -5,7 +5,6 @@ use std::{cell::RefCell, collections::HashSet};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{COLOR_BTNFACE, HBRUSH},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Controls::{
@@ -126,7 +125,6 @@ fn create(ui: Ui, items: Vec<(String, bool)>, others: HashSet<String>) -> bool {
             lpfnWndProc: Some(procedure),
             hInstance: instance,
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as usize as *mut _),
             lpszClassName: CLASS,
             ..Default::default()
         });
@@ -458,8 +456,8 @@ extern "system" fn procedure(
         WM_GETMINMAXINFO => {
             // SAFETY: Windows đưa con trỏ hợp lệ trong lúc xử lý tin này.
             let info = unsafe { &mut *(lparam.0 as *mut MINMAXINFO) };
-            let scale = batch(|batch| batch.ui).map_or(1, |ui| ui.scale(1));
-            (info.ptMinTrackSize.x, info.ptMinTrackSize.y) = (520 * scale, 360 * scale);
+            let scale = |value| batch(|batch| batch.ui).map_or(value, |ui| ui.scale(value));
+            (info.ptMinTrackSize.x, info.ptMinTrackSize.y) = (scale(520), scale(360));
         }
         WM_COMMAND => {
             let (id, code) = (wparam.0 & 0xFFFF, (wparam.0 >> 16) as u32);
@@ -479,14 +477,14 @@ extern "system" fn procedure(
                 }
             }
         }
-        WM_ERASEBKGND if theme::is_dark() => {
+        WM_ERASEBKGND => {
             theme::erase(window, wparam);
             return LRESULT(1);
         }
-        WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX if theme::is_dark() => {
-            return LRESULT(theme::input_color(wparam));
+        WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
+            return LRESULT(theme::content_color(wparam));
         }
-        WM_CTLCOLORSTATIC | WM_CTLCOLORBTN if theme::is_dark() => {
+        WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
             return LRESULT(theme::window_color(wparam));
         }
         WM_CLOSE => close(false),

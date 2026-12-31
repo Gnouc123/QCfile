@@ -208,7 +208,7 @@ pub fn follow() {
         entry,
         host: host.0 as isize,
         pixels: width.max(height).clamp(96, LARGEST),
-        is_dark: theme::is_dark(),
+        colors: theme::content_colors(),
     }));
 }
 

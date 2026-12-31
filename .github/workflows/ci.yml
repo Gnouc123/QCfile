@@ -64,6 +64,26 @@ jobs:
           $env:QCFILE_DU_LIEU = Join-Path $env:RUNNER_TEMP "du-lieu"
           cargo test --locked --target $env:TARGET --test khong_mat_file -- --ignored --nocapture
 
+  # Chạy riêng vì có bật chế độ tương phản cao của Windows.
+  giong-mau:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --locked --release --target $env:TARGET
+      - name: Chụp cửa sổ và dò màu theo ảnh mẫu
+        timeout-minutes: 3
+        env:
+          QCFILE_MAY_AO: "1"
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          ./scripts/giong-mau.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: giong-mau
+          path: shots
+
   build:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -144,7 +164,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, khong-mat-file, build]
+    needs: [test, khong-mat-file, giong-mau, build]
     runs-on: windows-latest
     permissions:
       contents: write

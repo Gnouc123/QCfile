@@ -4,44 +4,43 @@ use std::path::Path;
 
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
-            COLOR_BTNFACE, CreateFontIndirectW, CreateSolidBrush, DeleteObject, GetMonitorInfoW,
-            HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, MONITOR_DEFAULTTONULL,
-            MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, SetBkColor, SetTextColor,
+            GetMonitorInfoW, HFONT, InvalidateRect, MONITOR_DEFAULTTONULL,
+            MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
         },
         System::SystemServices::{SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_NOTIFY},
         UI::{
             Controls::{
-                CCS_NODIVIDER, CCS_NOPARENTALIGN, CCS_NORESIZE, EM_SETCUEBANNER, ICC_BAR_CLASSES,
+                CCS_NODIVIDER, CCS_NOPARENTALIGN, CCS_NORESIZE, ICC_BAR_CLASSES,
                 ICC_LISTVIEW_CLASSES, ICC_TAB_CLASSES, ICC_TREEVIEW_CLASSES, INITCOMMONCONTROLSEX,
                 InitCommonControlsEx, LVM_SETCALLBACKMASK, LVM_SETEXTENDEDLISTVIEWSTYLE,
                 LVM_SETIMAGELIST, LVS_AUTOARRANGE, LVS_EDITLABELS, LVS_EX_DOUBLEBUFFER,
                 LVS_EX_FULLROWSELECT, LVS_OWNERDATA, LVS_REPORT, LVS_SHAREIMAGELISTS,
                 LVS_SHOWSELALWAYS, LVSIL_SMALL, SB_SETPARTS, SB_SETTEXTW, SBARS_SIZEGRIP,
-                STATUSCLASSNAMEW, SetWindowTheme, TBSTYLE_FLAT, TBSTYLE_LIST, TCIF_TEXT, TCITEMW,
+                STATUSCLASSNAMEW, TBSTYLE_FLAT, TBSTYLE_LIST, TCIF_TEXT, TCITEMW,
                 TCM_DELETEALLITEMS, TCM_INSERTITEMW, TCM_SETCURSEL, TCM_SETPADDING, TCS_FOCUSNEVER,
                 TOOLBARCLASSNAMEW, TVS_FULLROWSELECT, TVS_HASBUTTONS, TVS_LINESATROOT,
                 TVS_NOHSCROLL, TVS_SHOWSELALWAYS, TVS_TRACKSELECT, WC_BUTTONW, WC_EDITW,
                 WC_LISTVIEWW, WC_STATICW, WC_TABCONTROLW, WC_TREEVIEWW,
             },
-            HiDpi::{GetSystemMetricsForDpi, SystemParametersInfoForDpi},
+            HiDpi::GetSystemMetricsForDpi,
             Input::KeyboardAndMouse::{EnableWindow, SetFocus},
             WindowsAndMessaging::{
                 BS_PUSHBUTTON, CW_USEDEFAULT, CreateWindowExW, ES_AUTOHSCROLL, GetClientRect,
                 GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, HICON, HMENU, IDC_ARROW,
-                IMAGE_ICON, LR_SHARED, LoadCursorW, LoadImageW, MoveWindow, NONCLIENTMETRICSW,
-                RegisterClassExW, SM_CXICON, SM_CXSMICON, SM_CYSMICON, SPI_GETNONCLIENTMETRICS,
-                SW_HIDE, SW_SHOW, SYSTEM_METRICS_INDEX, SendMessageW, SetWindowTextW, ShowWindow,
-                WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT, WNDCLASSEXW, WNDPROC, WS_CHILD,
-                WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE,
+                IMAGE_ICON, LR_SHARED, LoadCursorW, LoadImageW, MoveWindow, RegisterClassExW,
+                SM_CXICON, SM_CXSMICON, SM_CYSMICON, SW_HIDE, SW_SHOW, SYSTEM_METRICS_INDEX,
+                SendMessageW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
+                WM_SETFONT, WNDCLASSEXW, WNDPROC, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE,
+                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE,
             },
         },
     },
     core::{Error, HSTRING, PCWSTR, PWSTR, Result, w},
 };
 
-use super::{CLASS_NAME, TITLE, crumbs, icons, preview, theme};
+use super::{CLASS_NAME, TITLE, crumbs, icons, preview, style, theme};
 use crate::{model::place, win::from_wide};
 
 pub const ID_TABS: usize = 1;
@@ -55,8 +54,6 @@ pub const ID_STATUS: usize = 11;
 pub const ID_PREVIEW: usize = 12;
 /// Khe giữa các phần, kéo được để đổi độ rộng.
 const GAP: i32 = 5;
-
-const YELLOW: COLORREF = COLORREF(0x00B8_F1FF);
 
 #[derive(Clone, Copy, Default)]
 pub struct Ui {
@@ -80,8 +77,6 @@ pub struct Ui {
     /// Độ rộng của cột trái và của khung xem trước (0 là đang tắt), theo màn hình 96 dpi.
     pub side: i32,
     pub preview_side: i32,
-    font: HFONT,
-    yellow: HBRUSH,
     has_banner: bool,
     dpi: i32,
 }
@@ -125,8 +120,6 @@ pub fn create_window(
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             hIcon: app_icon(instance, SM_CXICON),
             hIconSm: app_icon(instance, SM_CXSMICON),
-            // Theo tài liệu của WNDCLASSEXW: màu hệ thống phải cộng thêm 1.
-            hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as usize as *mut _),
             lpszClassName: CLASS_NAME,
             ..Default::default()
         };
@@ -251,7 +244,7 @@ pub fn create(window: HWND, instance: HINSTANCE) -> Result<Ui> {
                 | TVS_SHOWSELALWAYS
                 | TVS_TRACKSELECT
                 | TVS_NOHSCROLL,
-            edge,
+            none,
             ID_PLACES,
         )?,
         list: make(
@@ -264,13 +257,11 @@ pub fn create(window: HWND, instance: HINSTANCE) -> Result<Ui> {
                 | LVS_EDITLABELS
                 | LVS_AUTOARRANGE
                 | LVS_SHAREIMAGELISTS,
-            edge,
+            none,
             ID_LIST,
         )?,
-        preview: make(preview::CLASS, w!(""), WS_CLIPCHILDREN.0, edge, ID_PREVIEW)?,
+        preview: make(preview::CLASS, w!(""), WS_CLIPCHILDREN.0, none, ID_PREVIEW)?,
         status: make(STATUSCLASSNAMEW, w!(""), SBARS_SIZEGRIP, none, ID_STATUS)?,
-        // SAFETY: chổi sống tới khi app thoát.
-        yellow: unsafe { CreateSolidBrush(YELLOW) },
         side: 210,
         dpi: 96,
         ..Default::default()
@@ -280,10 +271,7 @@ pub fn create(window: HWND, instance: HINSTANCE) -> Result<Ui> {
     // SAFETY: các cửa sổ vừa tạo; chuỗi tĩnh.
     unsafe {
         let _ = ShowWindow(ui.address, SW_HIDE);
-        let _ = SetWindowTheme(ui.list, w!("Explorer"), None);
-        let _ = SetWindowTheme(ui.places, w!("Explorer"), None);
     }
-    send(ui.filter, EM_SETCUEBANNER, 1, theme::FILTER_HINT.0 as isize);
     let style = LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER;
     send(
         ui.list,
@@ -341,33 +329,20 @@ pub fn on_screen(x: i32, y: i32, width: i32, height: i32) -> (i32, i32, i32, i32
 
 impl Ui {
     pub fn font(&self) -> HFONT {
-        self.font
+        theme::fonts().normal
     }
     pub fn scale(&self, value: i32) -> i32 {
-        value * self.dpi / 96
+        style::scale(value, self.dpi)
     }
     pub fn unscale(&self, value: i32) -> i32 {
-        value * 96 / self.dpi
+        (value * 96 + self.dpi / 2) / self.dpi
     }
 
     pub fn set_dpi(&mut self, dpi: i32) {
         self.dpi = dpi.max(48);
-        let mut metrics = NONCLIENTMETRICSW {
-            cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
-            ..Default::default()
-        };
-        let old = self.font;
-        // SAFETY: `metrics` đúng cỡ; phông cũ chỉ xóa sau khi mọi control đã nhận phông mới.
-        unsafe {
-            let _ = SystemParametersInfoForDpi(
-                SPI_GETNONCLIENTMETRICS.0,
-                metrics.cbSize,
-                Some((&raw mut metrics).cast()),
-                0,
-                self.dpi as u32,
-            );
-            self.font = CreateFontIndirectW(&metrics.lfMessageFont);
-        }
+        // Bộ cũ chỉ mất ở cuối hàm, khi mọi control đã nhận phông mới.
+        let _old = theme::replace_fonts(self.dpi);
+        let font = self.font().0 as usize;
         for control in [
             self.tabs,
             self.back,
@@ -384,14 +359,12 @@ impl Ui {
             self.preview,
             self.status,
         ] {
-            send(control, WM_SETFONT, self.font.0 as usize, 1);
-        }
-        if !old.is_invalid() {
-            // SAFETY: không control nào còn dùng phông này.
-            let _ = unsafe { DeleteObject(HGDIOBJ(old.0)) };
+            send(control, WM_SETFONT, font, 1);
         }
         let padding = self.scale(12) | self.scale(4) << 16;
         send(self.tabs, TCM_SETPADDING, 0, padding as isize);
+        // SAFETY: cửa sổ còn sống. Thanh nút đổi chiều cao nên cả nền phải vẽ lại.
+        let _ = unsafe { InvalidateRect(Some(self.window), None, true) };
     }
 
     pub fn layout(&self) {
@@ -533,21 +506,10 @@ impl Ui {
         self.layout();
     }
 
-    /// Màu vàng cho dải chế độ thử. `None` là control khác.
+    /// Màu của dải chế độ thử. `None` là control khác.
     pub fn banner_color(&self, control: HWND, dc: WPARAM) -> Option<isize> {
-        if control != self.banner {
-            return None;
-        }
-        if theme::is_dark() {
-            return Some(theme::color(dc, theme::BANNER));
-        }
-        let dc = HDC(dc.0 as *mut _);
-        // SAFETY: DC do WM_CTLCOLORSTATIC đưa.
-        unsafe {
-            SetBkColor(dc, YELLOW);
-            SetTextColor(dc, COLORREF(0));
-        }
-        Some(self.yellow.0 as isize)
+        let colors = theme::colors();
+        (control == self.banner).then(|| theme::color(dc, colors.warn, colors.banner))
     }
 
     pub fn focus_list(&self) {
