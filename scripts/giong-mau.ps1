@@ -11,6 +11,7 @@ public static class Gm {
     public struct Point { public int X, Y; }
     public struct Contrast { public uint Size, Flags; public IntPtr Scheme; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr w, out Rect r);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr w, IntPtr dc, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int wide, int high, bool paint);
@@ -133,7 +134,7 @@ function Test-Look([string]$Name, [hashtable]$Want) {
         @("góc khung danh sách", "back", ($p.list.L - 5), ($p.list.T - 5)), @("viền trên khung", "line", ($p.list.L + 90), ($p.list.T - 5)), @("viền trái khung", "line", ($p.list.L - 5), ($p.list.T + 90)),
         @("viền phải khung", "line", ($p.list.R + 4), ($p.list.T + 90)), @("viền dưới khung", "line", ($p.list.L + 90), ($p.list.B + 4)), @("trong viền", "card", ($p.list.L - 3), ($p.list.T + 90)),
         @("dòng đang chọn", "selected", ($p.list.L + 4), ($p.head.B + 3 * 26 + 12)), @("dòng chọn chạy hết bề ngang", "selected", ($p.list.R - 4), ($p.head.B + 3 * 26 + 12)),
-        @("góc dòng đang chọn", "card", $p.list.L, ($p.head.B + 3 * 26)), @("dòng sau", "card", ($p.list.R - 4), ($p.head.B + 4 * 26)),
+        @("góc dòng đang chọn", "card", $p.list.L, ($p.head.B + 3 * 26)), @("vạch cột dưới dòng cuối", "card", ($p.list.L + 359), ($p.list.B - 12)), @("dòng sau", "card", ($p.list.R - 4), ($p.head.B + 4 * 26)),
         @("ô tìm", "back", ($box.R - 8), ($box.T + 6)), @("viền ô tìm", "back", ($box.L - 26), ($box.T + 6)), @("ngoài ô tìm", "card", ($box.L - 33), ($box.T + 6))
     )
     foreach ($point in $points) {
@@ -215,7 +216,12 @@ foreach ($scale in @(1, 120, "125%"), @(2, 144, "150%")) {
     Start-Sleep -Seconds 2
     $dpi = [Gm]::GetDpiForWindow($main)
     if ($dpi -ne $scale[1]) { "ĐO | máy ảo không phóng được $($scale[2]): vẫn $dpi DPI" | Out-Host; continue }
-    [Gm]::MoveWindow($main, 10, 10, 984 * $dpi / 96 + 16, 601 * $dpi / 96 + 39, $true) | Out-Null
+    # Viền cửa sổ cũng to theo, nên hỏi phần viền rồi mới cộng vào.
+    $frame = New-Object Gm+Rect; $area = New-Object Gm+Rect
+    [Gm]::GetWindowRect($main, [ref]$frame) | Out-Null; [Gm]::GetClientRect($main, [ref]$area) | Out-Null
+    $wide = [Math]::Round(984 * $dpi / 96) + $frame.Right - $frame.Left - $area.Right
+    $high = [Math]::Round(601 * $dpi / 96) + $frame.Bottom - $frame.Top - $area.Bottom
+    [Gm]::MoveWindow($main, 10, 10, $wide, $high, $true) | Out-Null
     Start-Sleep -Milliseconds 700
     Test-Places $scale[2]
     Test-Row $scale[2] ([Math]::Floor((26 * $dpi + 48) / 96))

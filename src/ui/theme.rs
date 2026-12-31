@@ -26,14 +26,15 @@ use windows::{
         UI::{
             Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
             Controls::{
-                CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDIS_HOT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW,
-                CDRF_SKIPDEFAULT, EM_GETRECT, HDF_JUSTIFYMASK, HDF_RIGHT, HDF_SORTDOWN, HDF_SORTUP,
-                HDI_FORMAT, HDI_TEXT, HDITEMW, HDM_GETITEMW, HDM_LAYOUT, LVM_GETHEADER,
-                LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, NM_CUSTOMDRAW, NMCUSTOMDRAW,
-                NMHDR, SB_GETTEXTLENGTHW, SB_GETTEXTW, SetWindowTheme, TB_GETBUTTONTEXTW,
-                TCHITTESTINFO, TCIF_TEXT, TCITEMW, TCM_GETCURSEL, TCM_GETITEMCOUNT,
-                TCM_GETITEMRECT, TCM_GETITEMW, TCM_HITTEST, TVM_SETBKCOLOR, TVM_SETTEXTCOLOR,
-                WM_MOUSELEAVE,
+                CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDIS_HOT, CDRF_DODEFAULT,
+                CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT, EM_GETRECT,
+                HDF_JUSTIFYMASK, HDF_RIGHT, HDF_SORTDOWN, HDF_SORTUP, HDI_FORMAT, HDI_TEXT,
+                HDITEMW, HDM_GETITEMCOUNT, HDM_GETITEMRECT, HDM_GETITEMW, HDM_LAYOUT,
+                LVM_GETHEADER, LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, NM_CUSTOMDRAW,
+                NMCUSTOMDRAW, NMHDR, SB_GETTEXTLENGTHW, SB_GETTEXTW, SetWindowTheme,
+                TB_GETBUTTONTEXTW, TCHITTESTINFO, TCIF_TEXT, TCITEMW, TCM_GETCURSEL,
+                TCM_GETITEMCOUNT, TCM_GETITEMRECT, TCM_GETITEMW, TCM_HITTEST, TVM_SETBKCOLOR,
+                TVM_SETTEXTCOLOR, WM_MOUSELEAVE,
             },
             Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::{
@@ -521,12 +522,21 @@ extern "system" fn paint_control(
             WM_NOTIFY if id == ID_LIST && (*(lparam.0 as *const NMHDR)).code == NM_CUSTOMDRAW => {
                 let info = &*(lparam.0 as *const NMCUSTOMDRAW);
                 match info.dwDrawStage {
-                    CDDS_PREPAINT => {
-                        let (all, colors, dpi) = (client(info.hdr.hwndFrom), colors(), fonts().dpi);
-                        paint(info.hdc, all, colors.card, |canvas| {
-                            parts::head_line(canvas, all, &colors, dpi);
+                    CDDS_PREPAINT => LRESULT((CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize),
+                    CDDS_POSTPAINT => {
+                        // Phần trống bên phải cột cuối. Windows vẽ chỗ này sau cùng, nên app vẽ sau nó.
+                        let header = info.hdr.hwndFrom;
+                        let count = send(header, HDM_GETITEMCOUNT, 0, 0);
+                        let mut last = RECT::default();
+                        let index = count.max(1) as usize - 1;
+                        send(header, HDM_GETITEMRECT, index, &raw mut last as isize);
+                        let mut rest = client(header);
+                        rest.left = last.right;
+                        let (colors, dpi) = (colors(), fonts().dpi);
+                        paint(info.hdc, rest, colors.card, |canvas| {
+                            parts::head_line(canvas, rest, &colors, dpi);
                         });
-                        LRESULT(CDRF_NOTIFYITEMDRAW as isize)
+                        LRESULT(CDRF_DODEFAULT as isize)
                     }
                     CDDS_ITEMPREPAINT => {
                         draw_heading(info);

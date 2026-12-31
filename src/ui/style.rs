@@ -1,7 +1,5 @@
 //! Màu, chữ và cách vẽ chung của giao diện. Kích thước ghi ở 96 DPI.
 
-use std::cell::RefCell;
-
 use windows::Win32::Foundation::{COLORREF, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::{PCWSTR, w};
@@ -207,7 +205,7 @@ pub fn cover(pixels: &mut [u32], width: i32, area: &RECT, radius: i32, round: Ro
     }
 }
 
-/// Ảnh đệm dùng chung cho mọi lần vẽ, chỉ lớn lên khi cần.
+/// Ảnh đệm của một lần vẽ. Vẽ xong là trả lại, để lúc rảnh app không giữ thêm bộ nhớ.
 struct Sheet {
     dc: HDC,
     bitmap: HBITMAP,
@@ -259,10 +257,6 @@ impl Drop for Sheet {
     }
 }
 
-thread_local! {
-    static SHEET: RefCell<Option<Sheet>> = const { RefCell::new(None) };
-}
-
 /// Chỗ vẽ một phần cửa sổ. Tọa độ giống tọa độ của `target`, nên gọi như vẽ thẳng lên màn hình.
 pub struct Canvas<'a> {
     sheet: &'a Sheet,
@@ -278,31 +272,29 @@ pub unsafe fn paint(target: HDC, area: RECT, back: u32, draw: impl FnOnce(&Canva
     if width <= 0 || height <= 0 {
         return;
     }
-    SHEET.with_borrow_mut(|sheet| {
-        let is_big_enough = |sheet: &Sheet| sheet.width >= width && sheet.height >= height;
-        if !sheet.as_ref().is_some_and(is_big_enough) {
-            let (old_width, old_height) = sheet.as_ref().map_or((0, 0), |s| (s.width, s.height));
-            *sheet = Sheet::new(width.max(old_width), height.max(old_height));
-        }
-        let Some(sheet) = sheet else { return };
-        let canvas = Canvas { sheet, area };
-        canvas.fill(area, back);
-        draw(&canvas);
-        // SAFETY: hai DC còn dùng được; vùng chép nằm trong ảnh đệm.
-        unsafe {
-            let _ = BitBlt(
-                target,
-                area.left,
-                area.top,
-                width,
-                height,
-                Some(sheet.dc),
-                0,
-                0,
-                SRCCOPY,
-            );
-        }
-    });
+    let Some(sheet) = Sheet::new(width, height) else {
+        return;
+    };
+    let canvas = Canvas {
+        sheet: &sheet,
+        area,
+    };
+    canvas.fill(area, back);
+    draw(&canvas);
+    // SAFETY: hai DC còn dùng được; vùng chép nằm trong ảnh đệm.
+    unsafe {
+        let _ = BitBlt(
+            target,
+            area.left,
+            area.top,
+            width,
+            height,
+            Some(sheet.dc),
+            0,
+            0,
+            SRCCOPY,
+        );
+    }
 }
 
 impl Canvas<'_> {

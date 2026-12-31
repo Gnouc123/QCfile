@@ -190,7 +190,7 @@ try {
         "ĐO | cột trái $($side.Right - $side.Left) thành $($wider.Right - $wider.Left)" | Out-Host
         if ([Math]::Abs($wider.Right - $side.Right - 80) -gt 12) { throw "Kéo khe không đổi độ rộng cột trái" }
         $old = Area $pane
-        Drag-By ($old.Left - 2) ($old.Top + 200) -60
+        Drag-By ($old.Left - 9) ($old.Top + 200) -60
         $new = Area $pane
         if ([Math]::Abs($old.Left - $new.Left - 60) -gt 12) { throw "Kéo khe không đổi độ rộng khung xem trước: $($old.Left) thành $($new.Left)" }
         "ĐẠT | kéo khe đổi độ rộng hai bên" | Out-Host

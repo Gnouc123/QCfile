@@ -104,7 +104,7 @@ pub fn mouse(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
                 match edge {
                     Edge::Side => app.ui.side = within(ui.unscale(at.x)),
                     Edge::Preview => {
-                        app.ui.preview_side = within(ui.unscale(width(ui) - at.x));
+                        app.ui.preview_side = within(ui.unscale(width(ui) - at.x) - 4);
                     }
                 }
                 app.ui.layout();

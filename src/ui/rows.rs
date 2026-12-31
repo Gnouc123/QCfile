@@ -11,13 +11,14 @@ use windows::Win32::{
     },
     UI::{
         Controls::{
-            CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW,
-            CDRF_SKIPDEFAULT, CLR_NONE, HDN_DIVIDERDBLCLICKW, HIMAGELIST, ILC_COLOR32, ILD_BLEND50,
-            ILD_TRANSPARENT, IMAGE_LIST_DRAW_STYLE, ImageList_Create, ImageList_Destroy,
-            ImageList_DrawEx, ImageList_GetIconSize, LVHITTESTINFO, LVIR_BOUNDS, LVIS_FOCUSED,
-            LVIS_SELECTED, LVM_APPROXIMATEVIEWRECT, LVM_GETCOLUMNWIDTH, LVM_GETITEMRECT,
-            LVM_GETITEMSTATE, LVM_HITTEST, LVM_SETCOLUMNWIDTH, LVM_SETIMAGELIST, LVSIL_SMALL,
-            NMHDR, NMHEADERW, NMLVCUSTOMDRAW, WM_MOUSELEAVE,
+            CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW,
+            CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT, CLR_NONE, HDM_GETITEMCOUNT, HDM_GETITEMRECT,
+            HDN_DIVIDERDBLCLICKW, HIMAGELIST, ILC_COLOR32, ILD_BLEND50, ILD_TRANSPARENT,
+            IMAGE_LIST_DRAW_STYLE, ImageList_Create, ImageList_Destroy, ImageList_DrawEx,
+            ImageList_GetIconSize, LVHITTESTINFO, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED,
+            LVM_APPROXIMATEVIEWRECT, LVM_GETCOLUMNWIDTH, LVM_GETHEADER, LVM_GETITEMCOUNT,
+            LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_HITTEST, LVM_SETCOLUMNWIDTH, LVM_SETIMAGELIST,
+            LVSIL_SMALL, NMHDR, NMHEADERW, NMLVCUSTOMDRAW, WM_MOUSELEAVE,
         },
         Input::KeyboardAndMouse::GetFocus,
         Shell::{DefSubclassProc, SetWindowSubclass},
@@ -179,7 +180,11 @@ pub fn draw(ui: Ui, lparam: LPARAM) -> Option<isize> {
     // SAFETY: NM_CUSTOMDRAW của danh sách luôn đi với NMLVCUSTOMDRAW.
     let info = unsafe { &(*(lparam.0 as *const NMLVCUSTOMDRAW)).nmcd };
     let answer = match info.dwDrawStage {
-        CDDS_PREPAINT if !thumbs::is_open() => CDRF_NOTIFYITEMDRAW,
+        CDDS_PREPAINT if !thumbs::is_open() => CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT,
+        CDDS_POSTPAINT if !thumbs::is_open() => {
+            hide_lines(ui, info.hdc);
+            CDRF_DODEFAULT
+        }
         CDDS_ITEMPREPAINT => {
             let row = info.dwItemSpec;
             if let Some(area) = place(ui.list, row) {
@@ -193,6 +198,36 @@ pub fn draw(ui: Ui, lparam: LPARAM) -> Option<isize> {
         _ => CDRF_DODEFAULT,
     };
     Some(answer as isize)
+}
+
+/// Windows kẻ vạch giữa các cột ở phần trống dưới dòng cuối: tô mất. Chỉ tô đúng chỗ có vạch, để không
+/// xóa khung chọn đang kéo.
+fn hide_lines(ui: Ui, dc: HDC) {
+    let mut all = RECT::default();
+    // SAFETY: `all` là biến cục bộ.
+    let _ = unsafe { GetClientRect(ui.list, &mut all) };
+    let header = HWND(send(ui.list, LVM_GETHEADER, 0, 0) as *mut _);
+    let count = send(ui.list, LVM_GETITEMCOUNT, 0, 0) as usize;
+    let last = count.checked_sub(1).and_then(|row| place(ui.list, row));
+    let (left, top) = match last {
+        Some(area) => (area.left, area.bottom),
+        None => (0, scale(parts::HEAD_HEIGHT, theme::fonts().dpi)),
+    };
+    if top >= all.bottom {
+        return;
+    }
+    for column in 0..send(header, HDM_GETITEMCOUNT, 0, 0) as usize {
+        let mut area = RECT::default();
+        send(header, HDM_GETITEMRECT, column, &raw mut area as isize);
+        let edge = left + area.right;
+        let line = RECT {
+            left: edge - 2,
+            top,
+            right: edge + 1,
+            bottom: all.bottom,
+        };
+        theme::fill(dc, &line, gdi(theme::colors().card));
+    }
 }
 
 fn draw_row(ui: Ui, dc: HDC, area: RECT, row: usize) {
