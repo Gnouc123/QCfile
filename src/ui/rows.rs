@@ -49,6 +49,8 @@ impl Drop for Blank {
 thread_local! {
     static BLANK: RefCell<Option<Blank>> = const { RefCell::new(None) };
     static SIZE: Cell<IconSize> = const { Cell::new(IconSize::Small) };
+    /// Icon thật của cỡ đang dùng; danh sách chung của Windows, không phải hủy.
+    static IMAGES: Cell<HIMAGELIST> = const { Cell::new(HIMAGELIST(0)) };
     /// Dòng đang được chỉ chuột vào.
     static HOT: Cell<Option<usize>> = const { Cell::new(None) };
 }
@@ -71,6 +73,7 @@ fn height(list: HWND) -> i32 {
 /// Đặt chiều cao dòng theo cỡ icon.
 pub fn set_size(ui: Ui, size: IconSize) {
     SIZE.set(size);
+    IMAGES.set(icons::list_of(size));
     let (icon, tall) = measures(size);
     // Ô đổi tên bắt đầu sau hình 4 điểm.
     let (wide, wanted) = (ui.scale(parts::text_start(icon) - 4), ui.scale(tall));
@@ -263,26 +266,8 @@ fn draw_row(ui: Ui, dc: HDC, area: RECT, row: usize) {
     let (colors, fonts) = (theme::colors(), theme::fonts());
     let size = SIZE.get();
     let icon = |dc: HDC, area: RECT| {
-        let images = icons::list_of(size);
         let blend = if found.is_cut { ILD_BLEND50.0 } else { 0 };
-        let style = IMAGE_LIST_DRAW_STYLE(ILD_TRANSPARENT.0 | blend | found.overlay);
-        let (mut wide, mut high) = (0, 0);
-        // SAFETY: danh sách hình chung của Windows; DC đang dùng để vẽ dòng này.
-        unsafe {
-            let _ = ImageList_GetIconSize(images, Some(&mut wide), Some(&mut high));
-            let _ = ImageList_DrawEx(
-                images,
-                found.icon,
-                dc,
-                (area.left + area.right - wide) / 2,
-                (area.top + area.bottom - high) / 2,
-                0,
-                0,
-                COLORREF(CLR_NONE as u32),
-                gdi(colors.card),
-                style,
-            );
-        }
+        draw_icon(dc, area, IMAGES.get(), found.icon, blend | found.overlay);
     };
     // SAFETY: DC đang dùng để vẽ dòng này.
     unsafe {
@@ -294,6 +279,27 @@ fn draw_row(ui: Ui, dc: HDC, area: RECT, row: usize) {
             found.is_cut,
             state,
             (&colors, &fonts),
+        );
+    }
+}
+
+/// Vẽ một icon của Windows vào giữa ô.
+pub fn draw_icon(dc: HDC, area: RECT, images: HIMAGELIST, index: i32, style: u32) {
+    let (mut wide, mut high) = (0, 0);
+    // SAFETY: danh sách hình chung của Windows; DC còn dùng được trong lúc vẽ.
+    unsafe {
+        let _ = ImageList_GetIconSize(images, Some(&mut wide), Some(&mut high));
+        let _ = ImageList_DrawEx(
+            images,
+            index,
+            dc,
+            (area.left + area.right - wide) / 2,
+            (area.top + area.bottom - high) / 2,
+            0,
+            0,
+            COLORREF(CLR_NONE as u32),
+            COLORREF(CLR_NONE as u32),
+            IMAGE_LIST_DRAW_STYLE(ILD_TRANSPARENT.0 | style),
         );
     }
 }

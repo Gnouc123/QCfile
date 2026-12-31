@@ -479,6 +479,17 @@ pub mod glyph {
     pub const FILTER: u16 = 0xE71C;
     pub const MENU: u16 = 0xE700;
     pub const RIGHT: u16 = 0xE76C;
+    pub const DOWN: u16 = 0xE70D;
+    pub const FOLDER: u16 = 0xE8B7;
+    pub const DESKTOP: u16 = 0xE7F4;
+    pub const DOWNLOAD: u16 = 0xE896;
+    pub const DOCUMENT: u16 = 0xE8A5;
+    pub const PICTURE: u16 = 0xE8B9;
+    pub const MUSIC: u16 = 0xEC4F;
+    pub const MUSIC_OLD: u16 = 0xE8D6;
+    pub const VIDEO: u16 = 0xE714;
+    pub const DRIVE: u16 = 0xEDA2;
+    pub const BIN: u16 = 0xE74D;
 }
 
 /// Bộ phông của một cửa sổ. Tạo lại khi đổi DPI.
@@ -489,6 +500,7 @@ pub struct Fonts {
     pub strong: HFONT,
     /// Chữ phụ, 12.
     pub small: HFONT,
+    pub small_strong: HFONT,
     /// Ký hiệu 16, 14 (kính lúp trong ô tìm) và 10.
     pub symbol: HFONT,
     pub symbol_medium: HFONT,
@@ -509,11 +521,29 @@ impl Fonts {
             normal,
             strong: text(13, SEMIBOLD),
             small: text(12, 400),
+            small_strong: text(12, SEMIBOLD),
             symbol: symbol(16),
             symbol_medium: symbol(14),
             symbol_small: symbol(10),
             line: line_height(normal),
         }
+    }
+}
+
+impl Fonts {
+    /// Phông ký hiệu có hình cho mã này không.
+    pub fn has(&self, code: u16) -> bool {
+        let mut found = 0;
+        // SAFETY: các biến cục bộ; DC tạm hủy ngay sau khi hỏi.
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            let old = SelectObject(dc, self.symbol.into());
+            let flags = GGI_MARK_NONEXISTING_GLYPHS;
+            GetGlyphIndicesW(dc, PCWSTR(&code), 1, &mut found, flags);
+            SelectObject(dc, old);
+            let _ = DeleteDC(dc);
+        }
+        found != 0xFFFF
     }
 }
 
@@ -523,6 +553,7 @@ impl Drop for Fonts {
             self.normal,
             self.strong,
             self.small,
+            self.small_strong,
             self.symbol,
             self.symbol_medium,
             self.symbol_small,
@@ -594,28 +625,15 @@ mod tests {
     #[test]
     fn phong_co_du_ky_hieu() {
         use glyph::*;
-        let codes = [BACK, FORWARD, UP, ADD, SEARCH, FILTER, MENU, RIGHT];
-        let mut found = [0u16; 8];
         let fonts = Fonts::new(96);
-        // SAFETY: hai mảng dài bằng nhau; DC tạm hủy ngay sau khi hỏi.
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            let old = SelectObject(dc, fonts.symbol.into());
-            let text = PCWSTR(codes.as_ptr());
-            let count = codes.len() as i32;
-            GetGlyphIndicesW(
-                dc,
-                text,
-                count,
-                found.as_mut_ptr(),
-                GGI_MARK_NONEXISTING_GLYPHS,
-            );
-            SelectObject(dc, old);
-            let _ = DeleteDC(dc);
+        for code in [
+            BACK, FORWARD, UP, ADD, SEARCH, FILTER, MENU, RIGHT, DOWN, FOLDER, DOWNLOAD, DOCUMENT,
+            PICTURE, MUSIC_OLD, VIDEO, BIN,
+        ] {
+            assert!(fonts.has(code), "thiếu ký hiệu {code:04X}");
         }
-        for (code, index) in codes.iter().zip(found) {
-            assert_ne!(index, 0xFFFF, "thiếu ký hiệu {code:04X}");
-        }
+        // Mã không có hình thì phải biết là không có, để còn dùng ký hiệu dự phòng.
+        assert!(!fonts.has(0xF8F0));
     }
 
     /// Nút chỉ có ký hiệu gửi chuỗi rỗng: phải vẽ được mà không tắt ngang.

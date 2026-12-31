@@ -12,7 +12,7 @@ use windows::Win32::{
     },
 };
 
-use super::style::{Canvas, Colors, Fonts, Round, paint, scale};
+use super::style::{Canvas, Colors, Fonts, Round, glyph, paint, scale};
 
 /// Vẽ nút phẳng trong `NM_CUSTOMDRAW`, bước `CDDS_PREPAINT`. `under` là nền phía sau nút.
 ///
@@ -230,4 +230,81 @@ pub fn head_line(canvas: &Canvas, area: RECT, colors: &Colors, dpi: i32) {
         ..area
     };
     canvas.fill(line, colors.line);
+}
+
+/// Một nhánh của cây thư mục. `level` 0 là tiêu đề nhóm.
+pub struct Branch<'a> {
+    pub text: &'a str,
+    pub glyph: Option<u16>,
+    pub level: i32,
+    pub has_children: bool,
+    pub is_open: bool,
+    /// Đọc lại bằng `TVM_GETINDENT`: Windows có thể không nhận đúng số đã đặt.
+    pub indent: i32,
+}
+
+/// Vùng bấm để bung hay thu một nhóm, ở mép phải tiêu đề.
+pub const TITLE_ARROW: i32 = 28;
+
+/// `icon` chỉ được gọi khi nhánh không có ký hiệu.
+///
+/// # Safety
+/// `info` phải là của cây đang vẽ, bước `CDDS_ITEMPREPAINT`.
+pub unsafe fn branch(
+    info: &NMCUSTOMDRAW,
+    branch: &Branch,
+    icon: impl FnOnce(HDC, RECT),
+    state: State,
+    (colors, fonts): (&Colors, &Fonts),
+) {
+    let area = info.rc;
+    let px = |value| scale(value, fonts.dpi);
+    // SAFETY: theo điều kiện của hàm.
+    unsafe {
+        paint(info.hdc, area, colors.back, |canvas| {
+            let part = |left, right| RECT {
+                left: area.left + left,
+                right: area.left + right,
+                ..area
+            };
+            let width = area.right - area.left;
+            row_back(canvas, area, state, colors, colors.back, fonts.dpi);
+            let dim = colors.ink(colors.dim, state.is_selected);
+            let arrow = if branch.is_open {
+                glyph::DOWN
+            } else {
+                glyph::RIGHT
+            };
+            if branch.level == 0 {
+                let end = width - px(TITLE_ARROW);
+                let words = part(px(6), end);
+                canvas.text(branch.text, words, fonts.small_strong, dim, side(false));
+                if state.is_hot || !branch.is_open {
+                    canvas.glyph(arrow, part(end, width), fonts.symbol_small, dim);
+                }
+                return;
+            }
+            let start = branch.level * branch.indent;
+            if branch.has_children {
+                let place = part(start, start + branch.indent);
+                canvas.glyph(arrow, place, fonts.symbol_small, dim);
+            }
+            let left = start + branch.indent + px(4);
+            let place = part(left, left + px(16));
+            if let Some(code) = branch.glyph {
+                let ink = colors.ink(colors.accent, state.is_selected);
+                canvas.glyph(code, place, fonts.symbol, ink);
+            } else {
+                icon(canvas.dc(), canvas.inside(place));
+            }
+            let font = if state.is_selected {
+                fonts.strong
+            } else {
+                fonts.normal
+            };
+            let ink = colors.ink(colors.text, state.is_selected);
+            let words = part(left + px(25), width - px(4));
+            canvas.text(branch.text, words, font, ink, side(false));
+        });
+    }
 }

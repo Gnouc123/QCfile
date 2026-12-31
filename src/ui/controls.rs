@@ -22,8 +22,8 @@ use windows::{
                 TCM_SETITEMSIZE, TCM_SETMINTABWIDTH, TCM_SETPADDING, TCS_FOCUSNEVER,
                 TOOLBARCLASSNAMEW, TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW,
                 TTS_ALWAYSTIP, TTTOOLINFOW, TVS_FULLROWSELECT, TVS_HASBUTTONS, TVS_LINESATROOT,
-                TVS_NOHSCROLL, TVS_SHOWSELALWAYS, TVS_TRACKSELECT, WC_BUTTONW, WC_EDITW,
-                WC_LISTVIEWW, WC_STATICW, WC_TABCONTROLW, WC_TREEVIEWW,
+                TVS_NOHSCROLL, TVS_NONEVENHEIGHT, TVS_SHOWSELALWAYS, TVS_TRACKSELECT, WC_BUTTONW,
+                WC_EDITW, WC_LISTVIEWW, WC_STATICW, WC_TABCONTROLW, WC_TREEVIEWW,
             },
             Input::KeyboardAndMouse::{EnableWindow, SetFocus},
             WindowsAndMessaging::{
@@ -244,7 +244,8 @@ pub fn create(window: HWND, instance: HINSTANCE) -> Result<Ui> {
                 | TVS_LINESATROOT
                 | TVS_SHOWSELALWAYS
                 | TVS_TRACKSELECT
-                | TVS_NOHSCROLL,
+                | TVS_NOHSCROLL
+                | TVS_NONEVENHEIGHT,
             none,
             ID_PLACES,
         )?,
@@ -400,6 +401,7 @@ impl Ui {
         ] {
             send(control, WM_SETFONT, font, 1);
         }
+        super::places::measure(*self);
         // Cấp cuối của dãy thư mục vẽ chữ đậm, nên đo mọi cấp bằng chữ đậm cho đủ chỗ.
         send(self.crumbs, WM_SETFONT, theme::fonts().strong.0 as usize, 1);
         // Đệm hai đầu 16, cộng 3 điểm hở giữa hai tab.
