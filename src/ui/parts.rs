@@ -1,17 +1,18 @@
 //! Các phần của giao diện, vẽ bằng `style`. Kích thước ghi ở 96 DPI.
 
 use windows::Win32::{
-    Foundation::HWND,
+    Foundation::{HWND, LPARAM, RECT},
+    Graphics::Gdi::{DRAW_TEXT_FORMAT, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT, HDC},
     UI::{
         Controls::{
-            CDIS_DISABLED, CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED, NMCUSTOMDRAW,
+            CDIS_DISABLED, CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED, HDLAYOUT, NMCUSTOMDRAW,
             NMCUSTOMDRAW_DRAW_STATE_FLAGS,
         },
         Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent},
     },
 };
 
-use super::style::{Colors, Fonts, Round, paint, scale};
+use super::style::{Canvas, Colors, Fonts, Round, paint, scale};
 
 /// Vẽ nút phẳng trong `NM_CUSTOMDRAW`, bước `CDDS_PREPAINT`. `under` là nền phía sau nút.
 ///
@@ -79,4 +80,154 @@ fn is_alt_shown(info: &NMCUSTOMDRAW) -> bool {
     // SAFETY: nút đang gửi thông báo nên còn sống.
     let state = unsafe { SendMessageW(info.hdr.hwndFrom, WM_QUERYUISTATE, None, None) };
     state.0 as u32 & UISF_HIDEACCEL == 0
+}
+
+/// Dòng đang ở trạng thái nào.
+#[derive(Clone, Copy, Default)]
+pub struct State {
+    pub is_selected: bool,
+    pub is_hot: bool,
+    /// Control chứa dòng đang nhận phím.
+    pub is_active: bool,
+    /// Khung tiêu điểm nằm ở đúng dòng này.
+    pub has_ring: bool,
+}
+
+impl State {
+    fn back(self, colors: &Colors, under: u32) -> u32 {
+        match (self.is_selected, self.is_hot, self.is_active) {
+            (true, true, _) => colors.selected_hover,
+            (true, false, true) => colors.selected,
+            (true, false, false) => colors.selected_idle,
+            (false, true, _) => colors.hover,
+            (false, false, _) => under,
+        }
+    }
+}
+
+/// Nền bo góc của một dòng, kèm khung tiêu điểm.
+fn row_back(canvas: &Canvas, area: RECT, state: State, colors: &Colors, under: u32, dpi: i32) {
+    let back = state.back(colors, under);
+    let radius = scale(6, dpi);
+    if state.has_ring && state.is_active {
+        canvas.bordered(area, radius, colors.accent, back, scale(1, dpi));
+    } else if back != under {
+        canvas.round(area, radius, Round::All, back);
+    }
+}
+
+fn side(is_number: bool) -> DRAW_TEXT_FORMAT {
+    DT_END_ELLIPSIS | if is_number { DT_RIGHT } else { DT_LEFT }
+}
+
+/// Một ô chữ trong dòng của bảng.
+pub struct Cell<'a> {
+    pub text: &'a str,
+    pub width: i32,
+    pub is_number: bool,
+}
+
+/// Chỗ của chữ ở cột đầu, tính từ mép trái dòng, khi icon rộng `icon` điểm.
+pub const fn text_start(icon: i32) -> i32 {
+    icon + 18
+}
+
+/// Dòng của bảng. Cột đầu có chữ đậm màu hơn, trừ khi dòng đang bị cắt. `icon` vẽ ảnh rộng `size` điểm
+/// vào DC, nằm giữa ô được đưa.
+///
+/// # Safety
+/// `dc` phải còn dùng được.
+pub unsafe fn table_row(
+    dc: HDC,
+    area: RECT,
+    cells: &[Cell],
+    (size, icon): (i32, impl FnOnce(HDC, RECT)),
+    is_cut: bool,
+    state: State,
+    (colors, fonts): (&Colors, &Fonts),
+) {
+    let px = |value| scale(value, fonts.dpi);
+    // SAFETY: theo điều kiện của hàm.
+    unsafe {
+        paint(dc, area, colors.card, |canvas| {
+            row_back(canvas, area, state, colors, colors.card, fonts.dpi);
+            let place = RECT {
+                left: area.left + px(10),
+                right: area.left + px(10) + px(size),
+                ..area
+            };
+            icon(canvas.dc(), canvas.inside(place));
+            let mut left = area.left;
+            for (index, cell) in cells.iter().enumerate() {
+                let right = left + cell.width;
+                let start = if index == 0 { text_start(size) } else { 10 };
+                let words = RECT {
+                    left: left + px(start),
+                    right: right - px(10),
+                    ..area
+                };
+                let is_main = index == 0 && !is_cut;
+                let ink = if is_main { colors.text } else { colors.dim };
+                let ink = colors.ink(ink, state.is_selected);
+                canvas.text(cell.text, words, fonts.normal, ink, side(cell.is_number));
+                left = right;
+            }
+        });
+    }
+}
+
+/// Chiều cao đầu cột: chữ 29, vạch 1, trống 3.
+pub const HEAD_HEIGHT: i32 = 33;
+
+/// Đặt chiều cao đầu cột. Gọi sau khi control đã tự xử lý `HDM_LAYOUT`.
+///
+/// # Safety
+/// `lparam` phải là của thông điệp `HDM_LAYOUT`.
+pub unsafe fn set_head_height(lparam: LPARAM, height: i32) {
+    // SAFETY: HDM_LAYOUT luôn đi với HDLAYOUT có hai con trỏ còn dùng được.
+    unsafe {
+        let layout = &*(lparam.0 as *const HDLAYOUT);
+        (*layout.pwpos).cy = height;
+        (*layout.prc).top = height;
+    }
+}
+
+/// Một ô ở đầu cột.
+///
+/// # Safety
+/// `info` phải là của đầu cột đang vẽ, bước `CDDS_ITEMPREPAINT`.
+pub unsafe fn head(
+    info: &NMCUSTOMDRAW,
+    text: &str,
+    is_number: bool,
+    (colors, fonts): (&Colors, &Fonts),
+) {
+    let area = info.rc;
+    let px = |value| scale(value, fonts.dpi);
+    // SAFETY: theo điều kiện của hàm.
+    unsafe {
+        paint(info.hdc, area, colors.card, |canvas| {
+            head_line(canvas, area, colors, fonts.dpi);
+            let is_hot = info.uItemState.0 & (CDIS_HOT.0 | CDIS_SELECTED.0) != 0;
+            let words = RECT {
+                left: area.left + px(10),
+                right: area.right - px(10),
+                bottom: area.bottom - px(4),
+                ..area
+            };
+            let ink = if is_hot { colors.text } else { colors.dim };
+            canvas.text(text, words, fonts.small, ink, side(is_number));
+        });
+    }
+}
+
+/// Vạch dưới đầu cột, chạy cả qua phần trống bên phải cột cuối.
+pub fn head_line(canvas: &Canvas, area: RECT, colors: &Colors, dpi: i32) {
+    let top = area.bottom - scale(4, dpi);
+    let line = RECT {
+        top,
+        bottom: top + scale(1, dpi),
+        ..area
+    };
+    canvas.fill(line, colors.line);
 }

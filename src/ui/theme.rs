@@ -13,10 +13,10 @@ use windows::{
             Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
             Gdi::{
                 BeginPaint, DC_BRUSH, DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
-                DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DrawTextW, EndPaint, FillRect,
-                GetDC, GetStockObject, HBRUSH, HDC, HGDIOBJ, InvalidateRect, PAINTSTRUCT,
-                RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow, ReleaseDC,
-                SelectObject, SetBkColor, SetBkMode, SetDCBrushColor, SetTextColor, TRANSPARENT,
+                DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DrawTextW, EndPaint, FillRect, GetDC,
+                GetStockObject, HBRUSH, HDC, HGDIOBJ, InvalidateRect, PAINTSTRUCT, RDW_ALLCHILDREN,
+                RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow, ReleaseDC, SelectObject,
+                SetBkColor, SetBkMode, SetDCBrushColor, SetTextColor, TRANSPARENT,
             },
         },
         System::{
@@ -26,15 +26,15 @@ use windows::{
         UI::{
             Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
             Controls::{
-                CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDIS_HOT, CDIS_SELECTED,
-                CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT,
-                EM_GETRECT, HDF_JUSTIFYMASK, HDF_RIGHT, HDF_SORTDOWN, HDF_SORTUP, HDI_FORMAT,
-                HDI_TEXT, HDITEMW, HDM_GETITEMCOUNT, HDM_GETITEMRECT, HDM_GETITEMW, LVM_GETHEADER,
-                LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, NM_CUSTOMDRAW, NMCUSTOMDRAW,
-                NMHDR, SB_GETTEXTLENGTHW, SB_GETTEXTW, SetWindowTheme, TB_GETBUTTONTEXTW,
-                TCHITTESTINFO, TCIF_TEXT, TCITEMW, TCM_GETCURSEL, TCM_GETITEMCOUNT,
-                TCM_GETITEMRECT, TCM_GETITEMW, TCM_HITTEST, TVM_SETBKCOLOR, TVM_SETTEXTCOLOR,
-                WM_MOUSELEAVE,
+                CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDIS_HOT, CDRF_DODEFAULT,
+                CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT, EM_GETRECT,
+                HDF_JUSTIFYMASK, HDF_RIGHT, HDF_SORTDOWN, HDF_SORTUP, HDI_FORMAT, HDI_TEXT,
+                HDITEMW, HDM_GETITEMCOUNT, HDM_GETITEMRECT, HDM_GETITEMW, HDM_LAYOUT,
+                LVM_GETHEADER, LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR, NM_CUSTOMDRAW,
+                NMCUSTOMDRAW, NMHDR, SB_GETTEXTLENGTHW, SB_GETTEXTW, SetWindowTheme,
+                TB_GETBUTTONTEXTW, TCHITTESTINFO, TCIF_TEXT, TCITEMW, TCM_GETCURSEL,
+                TCM_GETITEMCOUNT, TCM_GETITEMRECT, TCM_GETITEMW, TCM_HITTEST, TVM_SETBKCOLOR,
+                TVM_SETTEXTCOLOR, WM_MOUSELEAVE,
             },
             Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::{
@@ -50,7 +50,7 @@ use super::{
     controls::{ID_FILTER, ID_LIST, ID_STATUS, ID_TABS, Ui, send, text_of},
     crumbs,
     menus::Command,
-    parts,
+    parts, rows,
     style::{Canvas, Colors, DARK, Fonts, LIGHT, Round, gdi, glyph, paint, scale},
 };
 
@@ -128,6 +128,9 @@ pub fn start(ui: Ui) {
         // SAFETY: control của luồng này; hàm vẽ là hàm tĩnh, không cần dữ liệu kèm theo.
         let _ = unsafe { SetWindowSubclass(control, Some(paint_control), id, 0) };
     }
+    // SAFETY: như trên.
+    let _ = unsafe { SetWindowSubclass(header(ui.list), Some(size_head), 1, 0) };
+    rows::watch(ui.list);
     COLORS.set(wanted());
     if is_dark() {
         apply(ui);
@@ -214,8 +217,8 @@ fn has_dark_menus() -> bool {
             .is_ok_and(|build: u32| build >= 18362)
 }
 
-fn header(ui: Ui) -> HWND {
-    HWND(send(ui.list, LVM_GETHEADER, 0, 0) as *mut _)
+fn header(list: HWND) -> HWND {
+    HWND(send(list, LVM_GETHEADER, 0, 0) as *mut _)
 }
 
 /// Màu của danh sách và cột trái, phần Windows tự vẽ.
@@ -244,7 +247,7 @@ fn apply(ui: Ui) {
             ui.places,
             ui.list,
             ui.preview,
-            header(ui),
+            header(ui.list),
         ],
         dark,
     );
@@ -273,7 +276,7 @@ fn apply(ui: Ui) {
             (ui.filter, input),
             (ui.places, explorer),
             (ui.list, explorer),
-            (header(ui), pick(w!("DarkMode_ItemsView"), none)),
+            (header(ui.list), pick(w!("DarkMode_ItemsView"), none)),
         ] {
             let _ = SetWindowTheme(control, name, None);
         }
@@ -336,6 +339,7 @@ pub fn dress(window: HWND, buttons: &[HWND], inputs: &[HWND], list: HWND) {
         }
         let _ = SetWindowTheme(list, pick(w!("DarkMode_Explorer"), w!("Explorer")), None);
         let _ = SetWindowSubclass(list, Some(paint_control), ID_LIST, 0);
+        let _ = SetWindowSubclass(header(list), Some(size_head), 1, 0);
     }
     send(list, LVM_SETBKCOLOR, 0, back.0 as isize);
     send(list, LVM_SETTEXTBKCOLOR, 0, back.0 as isize);
@@ -446,6 +450,25 @@ pub fn draw_crumbs(header: &NMHDR, lparam: LPARAM) -> Option<isize> {
     }
 }
 
+/// Đứng trước thủ tục của đầu cột, để đặt chiều cao.
+extern "system" fn size_head(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    // SAFETY: chuyển nguyên thông điệp cho thủ tục gốc; HDM_LAYOUT đi với HDLAYOUT.
+    unsafe {
+        let result = DefSubclassProc(window, message, wparam, lparam);
+        if message == HDM_LAYOUT {
+            parts::set_head_height(lparam, scale(parts::HEAD_HEIGHT, fonts().dpi));
+        }
+        result
+    }
+}
+
 /// Đứng trước thủ tục của tab, dòng trạng thái và danh sách để vẽ theo bảng màu.
 extern "system" fn paint_control(
     window: HWND,
@@ -499,12 +522,9 @@ extern "system" fn paint_control(
             WM_NOTIFY if id == ID_LIST && (*(lparam.0 as *const NMHDR)).code == NM_CUSTOMDRAW => {
                 let info = &*(lparam.0 as *const NMCUSTOMDRAW);
                 match info.dwDrawStage {
-                    CDDS_PREPAINT => {
-                        fill(info.hdc, &client(info.hdr.hwndFrom), gdi(colors().card));
-                        LRESULT((CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize)
-                    }
+                    CDDS_PREPAINT => LRESULT((CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize),
                     CDDS_POSTPAINT => {
-                        // Phần trống bên phải cột cuối.
+                        // Phần trống bên phải cột cuối. Windows vẽ chỗ này sau cùng, nên app vẽ sau nó.
                         let header = info.hdr.hwndFrom;
                         let count = send(header, HDM_GETITEMCOUNT, 0, 0);
                         let mut last = RECT::default();
@@ -512,9 +532,10 @@ extern "system" fn paint_control(
                         send(header, HDM_GETITEMRECT, index, &raw mut last as isize);
                         let mut rest = client(header);
                         rest.left = last.right;
-                        fill(info.hdc, &rest, gdi(colors().card));
-                        rest.top = rest.bottom - 1;
-                        fill(info.hdc, &rest, gdi(colors().line));
+                        let (colors, dpi) = (colors(), fonts().dpi);
+                        paint(info.hdc, rest, colors.card, |canvas| {
+                            parts::head_line(canvas, rest, &colors, dpi);
+                        });
                         LRESULT(CDRF_DODEFAULT as isize)
                     }
                     CDDS_ITEMPREPAINT => {
@@ -547,38 +568,13 @@ fn draw_heading(info: &NMCUSTOMDRAW) {
     );
     let mut label = string(&text);
     if item.fmt.0 & HDF_SORTUP.0 != 0 {
-        label += "  ▲";
+        label += " ↑";
     } else if item.fmt.0 & HDF_SORTDOWN.0 != 0 {
-        label += "  ▼";
+        label += " ↓";
     }
-    let hot = info.uItemState.0 & (CDIS_HOT.0 | CDIS_SELECTED.0) != 0;
-    let side = if item.fmt.0 & HDF_JUSTIFYMASK.0 == HDF_RIGHT.0 {
-        DT_RIGHT
-    } else {
-        DT_LEFT
-    };
-    let colors = colors();
-    let area = info.rc;
-    // Vạch ngăn ở mép phải và mép dưới.
-    let inside = RECT {
-        right: area.right - 1,
-        bottom: area.bottom - 1,
-        ..area
-    };
-    let words = RECT {
-        left: area.left + 6,
-        right: inside.right - 6,
-        ..inside
-    };
-    // SAFETY: DC đang dùng để vẽ ô này.
-    unsafe {
-        paint(info.hdc, area, colors.line, |canvas| {
-            canvas.fill(inside, if hot { colors.hover } else { colors.card });
-            let ink = if hot { colors.text } else { colors.dim };
-            let format = side | DT_END_ELLIPSIS;
-            canvas.text(&label, words, fonts().small, ink, format);
-        });
-    }
+    let is_number = item.fmt.0 & HDF_JUSTIFYMASK.0 == HDF_RIGHT.0;
+    // SAFETY: `info` là của ô đang vẽ.
+    unsafe { parts::head(info, &label, is_number, (&colors(), &fonts())) };
 }
 
 /// Tự vẽ nút trên thanh nút. `None` là tin khác.

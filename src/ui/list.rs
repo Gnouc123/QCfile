@@ -27,7 +27,7 @@ use windows::Win32::{
 use super::{
     WM_SELECTION, columns,
     controls::{Ui, send},
-    icons, thumbs,
+    icons, rows, thumbs,
 };
 use crate::{
     model::{
@@ -449,9 +449,6 @@ pub fn heading(row: usize) -> Option<String> {
 pub fn is_empty() -> bool {
     read(|list| list.rows.is_empty())
 }
-pub fn has_headings() -> bool {
-    read(|list| !list.headings.is_empty())
-}
 
 pub fn select_all(ui: Ui) {
     set_state_kept(ui, usize::MAX, LVIS_SELECTED);
@@ -521,7 +518,7 @@ pub fn mark_drop(ui: Ui, row: Option<usize>) {
     let old = DROP.replace(row);
     if old != row {
         for row in [old, row].into_iter().flatten() {
-            send(ui.list, LVM_REDRAWITEMS, row, row as isize);
+            rows::repaint(ui.list, row);
         }
     }
 }
@@ -579,6 +576,34 @@ pub fn fill(info: &mut NMLVDISPINFOW) {
             unsafe { std::ptr::copy_nonoverlapping(units.as_ptr(), item.pszText.0, units.len()) };
         }
     });
+}
+
+/// Nội dung cả một dòng, để `rows.rs` vẽ.
+pub struct Row {
+    pub cells: Vec<String>,
+    pub icon: i32,
+    /// Dấu mũi tên của lối tắt; 0 là không có.
+    pub overlay: u32,
+    /// Vẽ mờ, như file ẩn.
+    pub is_cut: bool,
+    /// Sắp nhận file đang kéo.
+    pub is_drop: bool,
+}
+
+pub fn row(row: usize, columns: &[Column]) -> Option<Row> {
+    LIST.with(|list| {
+        let mut list = list.try_borrow_mut().ok()?;
+        let icon = list.icon(row);
+        let entry = list.at(row)?;
+        let is_link = entry.is_link() || entry.extension() == "lnk";
+        Some(Row {
+            cells: columns.iter().map(|column| cell(entry, *column)).collect(),
+            icon,
+            overlay: if is_link { list.link } else { 0 },
+            is_cut: entry.is_hidden(),
+            is_drop: DROP.get() == Some(row),
+        })
+    })
 }
 
 /// Chữ trong một ô.

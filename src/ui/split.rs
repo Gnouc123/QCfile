@@ -53,7 +53,7 @@ fn edge_at(ui: Ui, at: POINT) -> Option<Edge> {
     }
     let [side, end] = ui.edges(width(ui));
     let near = |edge: i32| (edge..edge + ui.scale(8)).contains(&at.x);
-    if near(side) {
+    if near(side - ui.scale(4)) {
         Some(Edge::Side)
     } else {
         (ui.preview_side > 0 && near(end)).then_some(Edge::Preview)
@@ -104,7 +104,7 @@ pub fn mouse(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
                 match edge {
                     Edge::Side => app.ui.side = within(ui.unscale(at.x)),
                     Edge::Preview => {
-                        app.ui.preview_side = within(ui.unscale(width(ui) - at.x));
+                        app.ui.preview_side = within(ui.unscale(width(ui) - at.x) - 4);
                     }
                 }
                 app.ui.layout();

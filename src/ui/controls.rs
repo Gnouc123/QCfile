@@ -15,16 +15,15 @@ use windows::{
                 CCS_NODIVIDER, CCS_NOPARENTALIGN, CCS_NORESIZE, ICC_BAR_CLASSES,
                 ICC_LISTVIEW_CLASSES, ICC_TAB_CLASSES, ICC_TREEVIEW_CLASSES, INITCOMMONCONTROLSEX,
                 InitCommonControlsEx, LVM_SETCALLBACKMASK, LVM_SETEXTENDEDLISTVIEWSTYLE,
-                LVM_SETIMAGELIST, LVS_AUTOARRANGE, LVS_EDITLABELS, LVS_EX_DOUBLEBUFFER,
-                LVS_EX_FULLROWSELECT, LVS_OWNERDATA, LVS_REPORT, LVS_SHAREIMAGELISTS,
-                LVS_SHOWSELALWAYS, LVSIL_SMALL, SB_SETPARTS, SB_SETTEXTW, STATUSCLASSNAMEW,
-                TBSTYLE_FLAT, TBSTYLE_LIST, TCIF_TEXT, TCITEMW, TCM_DELETEALLITEMS,
-                TCM_GETITEMRECT, TCM_INSERTITEMW, TCM_SETCURSEL, TCM_SETITEMSIZE,
-                TCM_SETMINTABWIDTH, TCM_SETPADDING, TCS_FOCUSNEVER, TOOLBARCLASSNAMEW,
-                TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTS_ALWAYSTIP,
-                TTTOOLINFOW, TVS_FULLROWSELECT, TVS_HASBUTTONS, TVS_LINESATROOT, TVS_NOHSCROLL,
-                TVS_SHOWSELALWAYS, TVS_TRACKSELECT, WC_BUTTONW, WC_EDITW, WC_LISTVIEWW, WC_STATICW,
-                WC_TABCONTROLW, WC_TREEVIEWW,
+                LVS_AUTOARRANGE, LVS_EDITLABELS, LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT,
+                LVS_OWNERDATA, LVS_REPORT, LVS_SHAREIMAGELISTS, LVS_SHOWSELALWAYS, SB_SETPARTS,
+                SB_SETTEXTW, STATUSCLASSNAMEW, TBSTYLE_FLAT, TBSTYLE_LIST, TCIF_TEXT, TCITEMW,
+                TCM_DELETEALLITEMS, TCM_GETITEMRECT, TCM_INSERTITEMW, TCM_SETCURSEL,
+                TCM_SETITEMSIZE, TCM_SETMINTABWIDTH, TCM_SETPADDING, TCS_FOCUSNEVER,
+                TOOLBARCLASSNAMEW, TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW,
+                TTS_ALWAYSTIP, TTTOOLINFOW, TVS_FULLROWSELECT, TVS_HASBUTTONS, TVS_LINESATROOT,
+                TVS_NOHSCROLL, TVS_SHOWSELALWAYS, TVS_TRACKSELECT, WC_BUTTONW, WC_EDITW,
+                WC_LISTVIEWW, WC_STATICW, WC_TABCONTROLW, WC_TREEVIEWW,
             },
             Input::KeyboardAndMouse::{EnableWindow, SetFocus},
             WindowsAndMessaging::{
@@ -44,7 +43,7 @@ use windows::{
 use super::{
     CLASS_NAME, TITLE, crumbs,
     frame::{self, Frame},
-    icons, preview, style, theme,
+    preview, style, theme,
 };
 use crate::{model::place, win::from_wide};
 
@@ -57,8 +56,6 @@ pub const ID_PLACES: usize = 9;
 pub const ID_LIST: usize = 10;
 pub const ID_STATUS: usize = 11;
 pub const ID_PREVIEW: usize = 12;
-/// Khe giữa các phần, kéo được để đổi độ rộng.
-const GAP: i32 = 5;
 
 #[derive(Clone, Copy, Default)]
 pub struct Ui {
@@ -292,12 +289,6 @@ pub fn create(window: HWND, instance: HINSTANCE) -> Result<Ui> {
     );
     send(
         ui.list,
-        LVM_SETIMAGELIST,
-        LVSIL_SMALL as usize,
-        icons::system_list().0,
-    );
-    send(
-        ui.list,
         LVM_SETCALLBACKMASK,
         super::list::CALLBACK_STATES as usize,
         0,
@@ -478,39 +469,47 @@ impl Ui {
                 right: width,
                 bottom: y,
             };
+            let _ = ShowWindow(self.banner, if self.has_banner { SW_SHOW } else { SW_HIDE });
+            if self.has_banner {
+                place(self.banner, 0, y, width, high);
+                y += high;
+            }
+            let bottom = height - px(34);
+            place(self.status, 0, bottom, width, height - bottom);
+            y += px(8);
+            let [side, end] = self.edges(width);
+            let left = px(8);
+            place(self.places, left, y, side - px(4) - left, bottom - y);
+            let card = |left: i32, right: i32| RECT {
+                left,
+                top: y,
+                right,
+                bottom,
+            };
+            let mut cards = [card(side + px(4), end), RECT::default()];
+            let has_preview = self.preview_side > 0;
+            if has_preview {
+                cards[1] = card(end + px(8), width - px(8));
+            }
+            let _ = ShowWindow(self.preview, if has_preview { SW_SHOW } else { SW_HIDE });
+            for (control, card) in [(self.list, cards[0]), (self.preview, cards[1])] {
+                // Viền 1 điểm và 4 điểm hở, để góc bo không bị che.
+                let edge = px(1) + px(4);
+                let (wide, high) = (card.right - card.left, card.bottom - card.top);
+                let (wide, high) = (wide - 2 * edge, high - 2 * edge);
+                place(control, card.left + edge, card.top + edge, wide, high);
+            }
             frame::set(
                 self.window,
                 Frame {
                     bar,
                     search,
                     address,
+                    cards,
                     filter: self.filter,
                     typed: self.address,
                 },
             );
-            let _ = ShowWindow(self.banner, if self.has_banner { SW_SHOW } else { SW_HIDE });
-            if self.has_banner {
-                place(self.banner, 0, y, width, high);
-                y += high;
-            }
-            let bar = px(34);
-            place(self.status, 0, height - bar, width, bar);
-            let high = height - bar - y;
-            let [side, end] = self.edges(width);
-            let split = self.scale(GAP);
-            place(self.places, 0, y, side, high);
-            place(self.list, side + split, y, end - side - split, high);
-            let _ = ShowWindow(
-                self.preview,
-                if self.preview_side > 0 {
-                    SW_SHOW
-                } else {
-                    SW_HIDE
-                },
-            );
-            if self.preview_side > 0 {
-                place(self.preview, end + split, y, width - end - split, high);
-            }
             let parts = [width / 3, -1];
             send(
                 self.status,
@@ -521,15 +520,16 @@ impl Ui {
         }
     }
 
-    /// Mép phải của cột trái và của danh sách. Danh sách luôn còn chỗ để đọc được tên file.
+    /// Giữa khe của cột trái, và mép phải khung danh sách. Danh sách luôn còn chỗ để đọc được tên file.
     pub fn edges(&self, width: i32) -> [i32; 2] {
         let least = self.scale(220);
         let side = self.scale(self.side).min((width - least).max(0));
+        let last = width - self.scale(8);
         if self.preview_side == 0 {
-            return [side, width];
+            return [side, last];
         }
-        let end = width - self.scale(GAP) - self.scale(self.preview_side);
-        [side, end.max(side + least).min(width)]
+        let end = last - self.scale(self.preview_side);
+        [side, end.max(side + least).min(last)]
     }
 
     pub fn set_status(&self, left: &str, right: &str) {

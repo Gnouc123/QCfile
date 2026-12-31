@@ -1,7 +1,5 @@
 //! Màu, chữ và cách vẽ chung của giao diện. Kích thước ghi ở 96 DPI.
 
-use std::cell::RefCell;
-
 use windows::Win32::Foundation::{COLORREF, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::{PCWSTR, w};
@@ -31,6 +29,8 @@ pub struct Colors {
     pub accent_pressed: u32,
     pub on_accent: u32,
     pub warn: u32,
+    /// Màu mọi chữ và ký hiệu trên nền đang chọn. Chỉ có ở chế độ tương phản cao.
+    pub on_selected: Option<u32>,
     /// Nền của dải chế độ thử, chữ trên đó là `warn`.
     pub banner: u32,
 }
@@ -70,7 +70,13 @@ impl Colors {
             on_accent: on_selected,
             warn: text,
             banner: back,
+            on_selected: Some(on_selected),
         }
+    }
+
+    /// Màu `ink` khi nằm trên dòng này.
+    pub fn ink(&self, ink: u32, is_selected: bool) -> u32 {
+        self.on_selected.filter(|_| is_selected).unwrap_or(ink)
     }
 }
 
@@ -93,6 +99,7 @@ pub const LIGHT: Colors = Colors {
     on_accent: 0xFFFFFF,
     warn: 0x8A4B00,
     banner: 0xFFF4D6,
+    on_selected: None,
 };
 
 pub const DARK: Colors = Colors {
@@ -114,6 +121,7 @@ pub const DARK: Colors = Colors {
     on_accent: 0x0C1A28,
     warn: 0xF2BE6A,
     banner: 0x3F3520,
+    on_selected: None,
 };
 
 /// Đổi `0xRRGGBB` sang kiểu của GDI.
@@ -197,7 +205,7 @@ pub fn cover(pixels: &mut [u32], width: i32, area: &RECT, radius: i32, round: Ro
     }
 }
 
-/// Ảnh đệm dùng chung cho mọi lần vẽ, chỉ lớn lên khi cần.
+/// Ảnh đệm của một lần vẽ. Vẽ xong là trả lại, để lúc rảnh app không giữ thêm bộ nhớ.
 struct Sheet {
     dc: HDC,
     bitmap: HBITMAP,
@@ -249,10 +257,6 @@ impl Drop for Sheet {
     }
 }
 
-thread_local! {
-    static SHEET: RefCell<Option<Sheet>> = const { RefCell::new(None) };
-}
-
 /// Chỗ vẽ một phần cửa sổ. Tọa độ giống tọa độ của `target`, nên gọi như vẽ thẳng lên màn hình.
 pub struct Canvas<'a> {
     sheet: &'a Sheet,
@@ -268,31 +272,29 @@ pub unsafe fn paint(target: HDC, area: RECT, back: u32, draw: impl FnOnce(&Canva
     if width <= 0 || height <= 0 {
         return;
     }
-    SHEET.with_borrow_mut(|sheet| {
-        let is_big_enough = |sheet: &Sheet| sheet.width >= width && sheet.height >= height;
-        if !sheet.as_ref().is_some_and(is_big_enough) {
-            let (old_width, old_height) = sheet.as_ref().map_or((0, 0), |s| (s.width, s.height));
-            *sheet = Sheet::new(width.max(old_width), height.max(old_height));
-        }
-        let Some(sheet) = sheet else { return };
-        let canvas = Canvas { sheet, area };
-        canvas.fill(area, back);
-        draw(&canvas);
-        // SAFETY: hai DC còn dùng được; vùng chép nằm trong ảnh đệm.
-        unsafe {
-            let _ = BitBlt(
-                target,
-                area.left,
-                area.top,
-                width,
-                height,
-                Some(sheet.dc),
-                0,
-                0,
-                SRCCOPY,
-            );
-        }
-    });
+    let Some(sheet) = Sheet::new(width, height) else {
+        return;
+    };
+    let canvas = Canvas {
+        sheet: &sheet,
+        area,
+    };
+    canvas.fill(area, back);
+    draw(&canvas);
+    // SAFETY: hai DC còn dùng được; vùng chép nằm trong ảnh đệm.
+    unsafe {
+        let _ = BitBlt(
+            target,
+            area.left,
+            area.top,
+            width,
+            height,
+            Some(sheet.dc),
+            0,
+            0,
+            SRCCOPY,
+        );
+    }
 }
 
 impl Canvas<'_> {

@@ -11,6 +11,7 @@ public static class Gm {
     public struct Point { public int X, Y; }
     public struct Contrast { public uint Size, Flags; public IntPtr Scheme; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr w, out Rect r);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr w, IntPtr dc, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int wide, int high, bool paint);
@@ -18,6 +19,7 @@ public static class Gm {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr w, uint m, IntPtr a, string text);
     [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)] static extern IntPtr GetText(IntPtr w, uint m, IntPtr a, StringBuilder text);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] public static extern IntPtr Ask(IntPtr w, uint m, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr w, ref Point at);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern int GetDpiForWindow(IntPtr w);
@@ -128,7 +130,11 @@ function Test-Look([string]$Name, [hashtable]$Want) {
         @("thanh nút", "card", ($p.crumbs.R - 10), ($p.back.T + 8)), @("dưới nút lùi", "card", ($p.back.L + 10), ($p.back.B + 1)),
         @("cột trái", "back", ($p.tree.R - 30), ($p.tree.B - 12)), @("khe kéo", "back", ($p.tree.R + 2), ($p.tree.T + 90)),
         @("danh sách", "card", ($p.list.R - 30), ($p.list.B - 12)), @("đầu cột", "card", ($p.head.R - 30), ($p.head.T + 6)),
-        @("vạch đầu cột", "line", ($p.head.R - 30), ($p.head.B - 1)), @("vạch thanh nút", "line", ($p.crumbs.R - 10), ($p.back.B + 4)), @("dòng trạng thái", "back", ($p.status.R - 60), ($p.status.T + 10)),
+        @("vạch đầu cột", "line", ($p.head.R - 30), ($p.head.B - 4)), @("dưới vạch đầu cột", "card", ($p.head.R - 30), ($p.head.B - 2)), @("vạch thanh nút", "line", ($p.crumbs.R - 10), ($p.back.B + 4)), @("dòng trạng thái", "back", ($p.status.R - 60), ($p.status.T + 10)),
+        @("góc khung danh sách", "back", ($p.list.L - 5), ($p.list.T - 5)), @("viền trên khung", "line", ($p.list.L + 90), ($p.list.T - 5)), @("viền trái khung", "line", ($p.list.L - 5), ($p.list.T + 90)),
+        @("viền phải khung", "line", ($p.list.R + 4), ($p.list.T + 90)), @("viền dưới khung", "line", ($p.list.L + 90), ($p.list.B + 4)), @("trong viền", "card", ($p.list.L - 3), ($p.list.T + 90)),
+        @("dòng đang chọn", "selected", ($p.list.L + 4), ($p.head.B + 3 * 26 + 12)), @("dòng chọn chạy hết bề ngang", "selected", ($p.list.R - 4), ($p.head.B + 3 * 26 + 12)),
+        @("góc dòng đang chọn", "card", $p.list.L, ($p.head.B + 3 * 26)), @("vạch cột dưới dòng cuối", "card", ($p.list.L + 359), ($p.list.B - 12)), @("dòng sau", "card", ($p.list.R - 4), ($p.head.B + 4 * 26)),
         @("ô tìm", "back", ($box.R - 8), ($box.T + 6)), @("viền ô tìm", "back", ($box.L - 26), ($box.T + 6)), @("ngoài ô tìm", "card", ($box.L - 33), ($box.T + 6))
     )
     foreach ($point in $points) {
@@ -152,10 +158,19 @@ $places = [ordered]@{
     "nút tiến" = (Child "Button" $main "Tiến"), @(39, 41, 28, 28); "nút lên" = (Child "Button" $main "Lên"), @(70, 41, 28, 28)
     "dãy thư mục" = $parts.crumbs, @(104, 41, 537, 28); "ô tìm" = $filter, @(677, $null, 142, $null)
     "nút Lọc" = (Child "Button" $main "Lọc"), @(833, 41, 64, 28); "nút Menu" = (Child "Button" $main "Menu"), @(900, 41, 76, 28)
-    "dòng trạng thái" = $parts.status, @(0, 567, 984, 34)
+    "dòng trạng thái" = $parts.status, @(0, 567, 984, 34); "danh sách" = $list, @(219, 87, 752, 475); "đầu cột" = $parts.head, @(219, 87, $null, 33)
+}
+function Send-Command([int]$Index) { [Gm]::Ask($main, 0x111, [IntPtr](100 + $Index), [IntPtr]::Zero) | Out-Null; Start-Sleep -Milliseconds 400 }
+# Chiều cao một dòng: LVM_APPROXIMATEVIEWRECT của hai dòng trừ của một dòng.
+function Test-Row([string]$Name, [int]$Need) {
+    $total = foreach ($rows in 1, 2) { ([long][Gm]::Ask($list, 0x1040, [IntPtr]$rows, [IntPtr]-1) -shr 16) -band 0xFFFF }
+    $seen = $total[1] - $total[0]
+    if ($seen -ne $Need) { $script:bad += "cao dòng $Name" }
+    "$(if ($seen -eq $Need) { "ĐẠT" } else { "LỆCH" }) | cao dòng $($Name): $seen, cần $Need" | Out-Host
 }
 Test-Places "100%"
-$light = @{ back = "F1F3F6"; card = "FFFFFF"; line = "E1E5EA" }
+Test-Row "icon nhỏ" 26
+$light = @{ back = "F1F3F6"; card = "FFFFFF"; line = "E1E5EA"; selected = "DCE9F8" }
 Test-Look "sang" $light
 # Con trỏ gõ ở ô tìm, chuột chỉ vào tab thứ hai.
 $zero = New-Object Gm+Point; [Gm]::ClientToScreen($main, [ref]$zero) | Out-Null
@@ -164,9 +179,15 @@ $zero = New-Object Gm+Point; [Gm]::ClientToScreen($main, [ref]$zero) | Out-Null
 [Gm]::SetCursorPos($zero.X + 130, $zero.Y + 20) | Out-Null
 Start-Sleep -Milliseconds 500
 (Save-Look "trang-thai").Dispose()
-Tap 27; [Gm]::SetCursorPos(1015, 720) | Out-Null
+Tap 27
+# Chuột chỉ vào dòng thứ tám, rồi mở ô đổi tên, rồi icon vừa và to.
+[Gm]::SetCursorPos($zero.X + 400, $zero.Y + 120 + 7 * 26 + 12) | Out-Null
+Send-Command 20; (Save-Look "doi-ten").Dispose(); Tap 27
+Send-Command 41; Test-Row "icon vừa" 44
+Send-Command 42; Test-Row "icon to" 60; (Save-Look "icon-to").Dispose()
+Send-Command 40; [Gm]::SetCursorPos(1015, 720) | Out-Null; Start-Sleep -Milliseconds 300
 Set-Light 0; Start-Sleep -Milliseconds 600
-Test-Look "toi" @{ back = "1E2125"; card = "282C31"; line = "383D44" }
+Test-Look "toi" @{ back = "1E2125"; card = "282C31"; line = "383D44"; selected = "2B4562" }
 
 # Đổi qua lại 50 lần không được giữ thêm phông, chổi hay ảnh.
 Set-Light 1; Set-Light 0; Start-Sleep -Milliseconds 300
@@ -183,7 +204,7 @@ function System-Color([int]$Index) { $c = [Gm]::GetSysColor($Index); "{0:X2}{1:X
 $window = System-Color 5; $text = System-Color 8
 "ĐO | màu của Windows lúc tương phản cao: nền $window, chữ $text" | Out-Host
 if ($window -eq "FFFFFF") { $bad += "Windows chưa đổi sang nền đen" }
-Test-Look "tuong-phan-cao" @{ back = $window; card = $window; line = $text }
+Test-Look "tuong-phan-cao" @{ back = $window; card = $window; line = $text; selected = (System-Color 13) }
 [Gm]::SetContrast($false) | Out-Null
 Set-Light 1; Start-Sleep -Seconds 3
 Test-Look "sang-tro-lai" $light
@@ -195,8 +216,15 @@ foreach ($scale in @(1, 120, "125%"), @(2, 144, "150%")) {
     Start-Sleep -Seconds 2
     $dpi = [Gm]::GetDpiForWindow($main)
     if ($dpi -ne $scale[1]) { "ĐO | máy ảo không phóng được $($scale[2]): vẫn $dpi DPI" | Out-Host; continue }
-    [Gm]::MoveWindow($main, 10, 10, 984 * $dpi / 96 + 16, 601 * $dpi / 96 + 39, $true) | Out-Null
+    # Viền cửa sổ cũng to theo, nên hỏi phần viền rồi mới cộng vào.
+    $frame = New-Object Gm+Rect; $area = New-Object Gm+Rect
+    [Gm]::GetWindowRect($main, [ref]$frame) | Out-Null; [Gm]::GetClientRect($main, [ref]$area) | Out-Null
+    $wide = [Math]::Round(984 * $dpi / 96) + $frame.Right - $frame.Left - $area.Right
+    $high = [Math]::Round(601 * $dpi / 96) + $frame.Bottom - $frame.Top - $area.Bottom
+    [Gm]::MoveWindow($main, 10, 10, $wide, $high, $true) | Out-Null
     Start-Sleep -Milliseconds 700
+    Test-Places $scale[2]
+    Test-Row $scale[2] ([Math]::Floor((26 * $dpi + 48) / 96))
     (Save-Look "phong-$dpi").Dispose()
 }
 [Gm]::SetScale(0x9F, 0, [IntPtr]::Zero, 1) | Out-Null

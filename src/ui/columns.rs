@@ -43,6 +43,11 @@ pub fn at(position: i32) -> Column {
     })
 }
 
+/// Các cột đang hiện, từ trái sang phải.
+pub fn shown() -> Vec<Column> {
+    SHOWN.with_borrow(|shown| shown.iter().map(|(column, _)| *column).collect())
+}
+
 pub fn header(ui: Ui) -> HWND {
     HWND(send(ui.list, LVM_GETHEADER, 0, 0) as *mut _)
 }
