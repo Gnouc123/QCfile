@@ -205,6 +205,11 @@ pub fn notify(header: &NMHDR, lparam: LPARAM) -> Option<isize> {
         ID_CRUMBS if code == NM_CUSTOMDRAW => return theme::draw_crumbs(header, lparam),
         ID_CRUMBS if code == NM_CLICK => crumbs::clicked_blank(ui()?, header, lparam),
         ID_PLACES => match code {
+            NM_CUSTOMDRAW => return Some(places::draw(header.hwndFrom, lparam)),
+            NM_CLICK if places::toggle_title(ui()?) => {
+                with(|app| app.mark_place());
+                return Some(1);
+            }
             TVN_ITEMEXPANDINGW => {
                 // SAFETY: TVN_ITEMEXPANDINGW luôn đi với NMTREEVIEWW.
                 branches::expanding(unsafe { &*(lparam.0 as *const NMTREEVIEWW) });

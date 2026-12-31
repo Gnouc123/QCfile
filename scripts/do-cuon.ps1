@@ -28,6 +28,7 @@ $many = Join-Path $root "nhieu"
 $env:QCFILE_DU_LIEU = Join-Path $root "du-lieu"
 New-Item $many, $env:QCFILE_DU_LIEU -ItemType Directory -Force | Out-Null
 foreach ($i in 1..20000) { [IO.File]::WriteAllText("$many\Hóa đơn số $i.txt", "") }
+$grown = @()
 $found = @{ cu = @(); moi = @() }
 foreach ($round in 1..$Rounds) {
     foreach ($name in "cu", "moi") {
@@ -46,7 +47,9 @@ foreach ($round in 1..$Rounds) {
             [Dc]::SetForegroundWindow($main) | Out-Null
             Start-Sleep -Milliseconds 500
             [Dc]::Scroll($list, 20) | Out-Null
+            $app.Refresh(); $before = $app.PrivateMemorySize64
             $found[$name] += [Dc]::Scroll($list, 120)
+            $app.Refresh(); if ($name -eq "moi") { $grown += ($app.PrivateMemorySize64 - $before) / 1MB }
         } finally { if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() } }
     }
 }
@@ -54,5 +57,7 @@ $middle = @{}
 foreach ($name in $found.Keys) { $middle[$name] = ($found[$name] | Sort-Object)[[int][Math]::Floor($Rounds / 2)] }
 "ĐO | cuộn 20.000 file, một lần vẽ cả danh sách: bản cũ {0:N2} ms, bản mới {1:N2} ms" -f $middle.cu, $middle.moi | Out-Host
 "ĐO | từng lượt: cũ $(($found.cu | ForEach-Object { $_.ToString('N2') }) -join ' '), mới $(($found.moi | ForEach-Object { $_.ToString('N2') }) -join ' ')" | Out-Host
+"ĐO | RAM riêng của bản mới tăng sau 120 lần cuộn: $(($grown | ForEach-Object { $_.ToString('N2') }) -join ' ') MB" | Out-Host
+if (($grown | Measure-Object -Maximum).Maximum -gt 1) { throw "Cuộn làm app giữ thêm bộ nhớ" }
 if ($middle.moi -gt $middle.cu * 1.1) { throw "Cuộn chậm hơn bản cũ quá 10%" }
 "ĐẠT | cuộn không chậm hơn bản cũ quá 10%" | Out-Host

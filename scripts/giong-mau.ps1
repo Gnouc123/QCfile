@@ -159,6 +159,7 @@ $places = [ordered]@{
     "dãy thư mục" = $parts.crumbs, @(104, 41, 537, 28); "ô tìm" = $filter, @(677, $null, 142, $null)
     "nút Lọc" = (Child "Button" $main "Lọc"), @(833, 41, 64, 28); "nút Menu" = (Child "Button" $main "Menu"), @(900, 41, 76, 28)
     "dòng trạng thái" = $parts.status, @(0, 567, 984, 34); "danh sách" = $list, @(219, 87, 752, 475); "đầu cột" = $parts.head, @(219, 87, $null, 33)
+    "cột trái" = $parts.tree, @(8, 82, 198, 485)
 }
 function Send-Command([int]$Index) { [Gm]::Ask($main, 0x111, [IntPtr](100 + $Index), [IntPtr]::Zero) | Out-Null; Start-Sleep -Milliseconds 400 }
 # Chiều cao một dòng: LVM_APPROXIMATEVIEWRECT của hai dòng trừ của một dòng.
@@ -170,6 +171,12 @@ function Test-Row([string]$Name, [int]$Need) {
 }
 Test-Places "100%"
 Test-Row "icon nhỏ" 26
+# Windows có thể không nhận đúng số đã đặt cho cây.
+foreach ($item in @("cao mục cột trái", 0x111C, 26), @("thụt mỗi cấp ở cột trái", 0x1106, 10)) {
+    $seen = [int][Gm]::Ask($parts.tree, $item[1], [IntPtr]::Zero, [IntPtr]::Zero)
+    if ($seen -ne $item[2]) { $bad += $item[0] }
+    "$(if ($seen -eq $item[2]) { "ĐẠT" } else { "LỆCH" }) | $($item[0]): $seen, cần $($item[2])" | Out-Host
+}
 $light = @{ back = "F1F3F6"; card = "FFFFFF"; line = "E1E5EA"; selected = "DCE9F8" }
 Test-Look "sang" $light
 # Con trỏ gõ ở ô tìm, chuột chỉ vào tab thứ hai.
@@ -182,6 +189,12 @@ Start-Sleep -Milliseconds 500
 Tap 27
 # Chuột chỉ vào dòng thứ tám, rồi mở ô đổi tên, rồi icon vừa và to.
 [Gm]::SetCursorPos($zero.X + 400, $zero.Y + 120 + 7 * 26 + 12) | Out-Null
+# Mở ổ C: để mục đó ở cột trái thành mục đang mở, chuột chỉ vào tiêu đề nhóm; rồi quay lại.
+Send-Command 2; [Gm]::SetCursorPos($zero.X + 100, $zero.Y + 95) | Out-Null; Start-Sleep -Milliseconds 700
+(Save-Look "cot-trai").Dispose()
+Send-Command 0; Start-Sleep -Milliseconds 700
+[Gm]::SetCursorPos($zero.X + 400, $zero.Y + 120 + 7 * 26 + 12) | Out-Null
+Tap 36; Tap 40; Tap 40; Tap 40
 Send-Command 20; (Save-Look "doi-ten").Dispose(); Tap 27
 Send-Command 41; Test-Row "icon vừa" 44
 Send-Command 42; Test-Row "icon to" 60; (Save-Look "icon-to").Dispose()
