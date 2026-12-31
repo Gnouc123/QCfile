@@ -228,7 +228,7 @@ try {
     Part "tìm nội dung" {
         Open $folder
         Wait-For "mở thư mục thử" { (Status) -like "7 mục*" }
-        $button = [Tn]::FindWindowEx($script:main, [IntPtr]::Zero, "Button", "Lọc ▾")
+        $button = [Tn]::FindWindowEx($script:main, [IntPtr]::Zero, "Button", "Lọc")
         "chu Dien trong con" | Set-Content (Join-Path $folder "Kho\Trong\sau.txt")
         Start-Sleep -Milliseconds 500
         [Tn]::PostMessageW($button, 0xF5, [IntPtr]0, [IntPtr]0) | Out-Null

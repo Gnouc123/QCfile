@@ -13,6 +13,7 @@ mod details;
 mod dialogs;
 mod drag;
 mod drop;
+mod frame;
 mod headings;
 mod icons;
 mod list;
@@ -52,7 +53,7 @@ use windows::{
     Win32::{
         Foundation::{
             CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HINSTANCE, HWND, LPARAM,
-            LRESULT, RECT, WPARAM,
+            LRESULT, POINT, RECT, WPARAM,
         },
         System::{
             DataExchange::COPYDATASTRUCT,
@@ -75,7 +76,7 @@ use windows::{
                 WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_COPYDATA,
                 WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DEVICECHANGE,
                 WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_LBUTTONDOWN,
-                WM_LBUTTONUP, WM_MOUSEMOVE, WM_NOTIFY, WM_QUERYENDSESSION, WM_SETCURSOR,
+                WM_LBUTTONUP, WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT, WM_QUERYENDSESSION, WM_SETCURSOR,
                 WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOLORCHANGE,
             },
         },
@@ -653,15 +654,22 @@ extern "system" fn window_proc(
                 with(|app| app.ui.layout());
             }
             WM_SETCURSOR | WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED => {
+                let at = POINT {
+                    x: i32::from(lparam.0 as i16),
+                    y: i32::from((lparam.0 >> 16) as i16),
+                };
+                if message == WM_LBUTTONDOWN && frame::is_in_search(at) {
+                    actions::run(menus::Command::FocusFilter);
+                    return LRESULT(0);
+                }
                 if split::mouse(message, wparam, lparam) {
                     return LRESULT(1);
                 }
                 return DefWindowProcW(window, message, wparam, lparam);
             }
-            WM_ERASEBKGND => {
-                theme::erase_main(window, wparam);
-                return LRESULT(1);
-            }
+            // `frame::draw` tô hết nền, nên không xóa trước để khỏi nháy.
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_PAINT => frame::draw(window),
             WM_CTLCOLOREDIT => return LRESULT(theme::window_color(wparam)),
             WM_CTLCOLORBTN => return LRESULT(theme::content_color(wparam)),
             WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => {

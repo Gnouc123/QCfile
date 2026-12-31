@@ -17,30 +17,34 @@ use windows::{
                 InitCommonControlsEx, LVM_SETCALLBACKMASK, LVM_SETEXTENDEDLISTVIEWSTYLE,
                 LVM_SETIMAGELIST, LVS_AUTOARRANGE, LVS_EDITLABELS, LVS_EX_DOUBLEBUFFER,
                 LVS_EX_FULLROWSELECT, LVS_OWNERDATA, LVS_REPORT, LVS_SHAREIMAGELISTS,
-                LVS_SHOWSELALWAYS, LVSIL_SMALL, SB_SETPARTS, SB_SETTEXTW, SBARS_SIZEGRIP,
-                STATUSCLASSNAMEW, TBSTYLE_FLAT, TBSTYLE_LIST, TCIF_TEXT, TCITEMW,
-                TCM_DELETEALLITEMS, TCM_INSERTITEMW, TCM_SETCURSEL, TCM_SETPADDING, TCS_FOCUSNEVER,
-                TOOLBARCLASSNAMEW, TVS_FULLROWSELECT, TVS_HASBUTTONS, TVS_LINESATROOT,
-                TVS_NOHSCROLL, TVS_SHOWSELALWAYS, TVS_TRACKSELECT, WC_BUTTONW, WC_EDITW,
-                WC_LISTVIEWW, WC_STATICW, WC_TABCONTROLW, WC_TREEVIEWW,
+                LVS_SHOWSELALWAYS, LVSIL_SMALL, SB_SETPARTS, SB_SETTEXTW, STATUSCLASSNAMEW,
+                TBSTYLE_FLAT, TBSTYLE_LIST, TCIF_TEXT, TCITEMW, TCM_DELETEALLITEMS,
+                TCM_GETITEMRECT, TCM_INSERTITEMW, TCM_SETCURSEL, TCM_SETITEMSIZE, TCM_SETPADDING,
+                TCS_FOCUSNEVER, TOOLBARCLASSNAMEW, TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS,
+                TTM_ADDTOOLW, TTS_ALWAYSTIP, TTTOOLINFOW, TVS_FULLROWSELECT, TVS_HASBUTTONS,
+                TVS_LINESATROOT, TVS_NOHSCROLL, TVS_SHOWSELALWAYS, TVS_TRACKSELECT, WC_BUTTONW,
+                WC_EDITW, WC_LISTVIEWW, WC_STATICW, WC_TABCONTROLW, WC_TREEVIEWW,
             },
-            HiDpi::GetSystemMetricsForDpi,
             Input::KeyboardAndMouse::{EnableWindow, SetFocus},
             WindowsAndMessaging::{
                 BS_PUSHBUTTON, CW_USEDEFAULT, CreateWindowExW, ES_AUTOHSCROLL, GetClientRect,
                 GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, HICON, HMENU, IDC_ARROW,
                 IMAGE_ICON, LR_SHARED, LoadCursorW, LoadImageW, MoveWindow, RegisterClassExW,
-                SM_CXICON, SM_CXSMICON, SM_CYSMICON, SW_HIDE, SW_SHOW, SYSTEM_METRICS_INDEX,
-                SendMessageW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
-                WM_SETFONT, WNDCLASSEXW, WNDPROC, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE,
-                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE,
+                SM_CXICON, SM_CXSMICON, SW_HIDE, SW_SHOW, SYSTEM_METRICS_INDEX, SendMessageW,
+                SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT, WNDCLASSEXW,
+                WNDPROC, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
+                WS_TABSTOP, WS_VISIBLE,
             },
         },
     },
     core::{Error, HSTRING, PCWSTR, PWSTR, Result, w},
 };
 
-use super::{CLASS_NAME, TITLE, crumbs, icons, preview, style, theme};
+use super::{
+    CLASS_NAME, TITLE, crumbs,
+    frame::{self, Frame},
+    icons, preview, style, theme,
+};
 use crate::{model::place, win::from_wide};
 
 pub const ID_TABS: usize = 1;
@@ -177,7 +181,6 @@ pub fn create(window: HWND, instance: HINSTANCE) -> Result<Ui> {
         }
     };
     let none = WINDOW_EX_STYLE::default();
-    let edge = WS_EX_CLIENTEDGE;
     let button = BS_PUSHBUTTON as u32;
     let input = (WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32)).0;
     let ui = Ui {
@@ -185,21 +188,21 @@ pub fn create(window: HWND, instance: HINSTANCE) -> Result<Ui> {
         tabs: make(WC_TABCONTROLW, w!(""), TCS_FOCUSNEVER, none, ID_TABS)?,
         back: make(
             WC_BUTTONW,
-            w!("◀"),
+            w!("Lùi"),
             button,
             none,
             super::menus::Command::Back.id(),
         )?,
         forward: make(
             WC_BUTTONW,
-            w!("▶"),
+            w!("Tiến"),
             button,
             none,
             super::menus::Command::Forward.id(),
         )?,
         up: make(
             WC_BUTTONW,
-            w!("▲"),
+            w!("Lên"),
             button,
             none,
             super::menus::Command::Up.id(),
@@ -211,18 +214,18 @@ pub fn create(window: HWND, instance: HINSTANCE) -> Result<Ui> {
             none,
             ID_CRUMBS,
         )?,
-        address: make(WC_EDITW, w!(""), input, edge, ID_ADDRESS)?,
-        filter: make(WC_EDITW, w!(""), input, edge, ID_FILTER)?,
+        address: make(WC_EDITW, w!(""), input, none, ID_ADDRESS)?,
+        filter: make(WC_EDITW, w!(""), input, none, ID_FILTER)?,
         find: make(
             WC_BUTTONW,
-            w!("Lọc ▾"),
+            w!("Lọc"),
             button,
             none,
             super::menus::Command::FindMenu.id(),
         )?,
         menu: make(
             WC_BUTTONW,
-            w!("Menu ▾"),
+            w!("Menu"),
             button,
             none,
             super::menus::Command::Menu.id(),
@@ -261,12 +264,19 @@ pub fn create(window: HWND, instance: HINSTANCE) -> Result<Ui> {
             ID_LIST,
         )?,
         preview: make(preview::CLASS, w!(""), WS_CLIPCHILDREN.0, none, ID_PREVIEW)?,
-        status: make(STATUSCLASSNAMEW, w!(""), SBARS_SIZEGRIP, none, ID_STATUS)?,
+        status: make(
+            STATUSCLASSNAMEW,
+            w!(""),
+            (CCS_NOPARENTALIGN | CCS_NORESIZE) as u32,
+            none,
+            ID_STATUS,
+        )?,
         side: 210,
         dpi: 96,
         ..Default::default()
     };
     crumbs::prepare(ui.crumbs);
+    add_hints(ui, instance);
     preview::prepare(ui.preview, instance);
     // SAFETY: các cửa sổ vừa tạo; chuỗi tĩnh.
     unsafe {
@@ -293,6 +303,43 @@ pub fn create(window: HWND, instance: HINSTANCE) -> Result<Ui> {
     );
     theme::start(ui);
     Ok(ui)
+}
+
+/// Chú thích khi chỉ chuột vào ba nút chỉ có ký hiệu.
+fn add_hints(ui: Ui, instance: HINSTANCE) {
+    // SAFETY: các cửa sổ vừa tạo; chuỗi tĩnh; `info` sống tới hết lời gọi.
+    unsafe {
+        let hints = CreateWindowExW(
+            WS_EX_TOPMOST,
+            TOOLTIPS_CLASSW,
+            w!(""),
+            WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP),
+            0,
+            0,
+            0,
+            0,
+            Some(ui.window),
+            None,
+            Some(instance),
+            None,
+        );
+        let Ok(hints) = hints else { return };
+        for (button, text) in [
+            (ui.back, w!("Lùi (Alt+←)")),
+            (ui.forward, w!("Tiến (Alt+→)")),
+            (ui.up, w!("Lên một cấp (Alt+↑)")),
+        ] {
+            let info = TTTOOLINFOW {
+                cbSize: size_of::<TTTOOLINFOW>() as u32,
+                uFlags: TTF_IDISHWND | TTF_SUBCLASS,
+                hwnd: ui.window,
+                uId: button.0 as usize,
+                lpszText: PWSTR(text.as_ptr().cast_mut()),
+                ..Default::default()
+            };
+            send(hints, TTM_ADDTOOLW, 0, &raw const info as isize);
+        }
+    }
 }
 
 /// Chỗ đặt cửa sổ; nếu màn hình cũ không còn thì đặt giữa màn hình chính.
@@ -361,10 +408,16 @@ impl Ui {
         ] {
             send(control, WM_SETFONT, font, 1);
         }
-        let padding = self.scale(12) | self.scale(4) << 16;
-        send(self.tabs, TCM_SETPADDING, 0, padding as isize);
-        // SAFETY: cửa sổ còn sống. Thanh nút đổi chiều cao nên cả nền phải vẽ lại.
-        let _ = unsafe { InvalidateRect(Some(self.window), None, true) };
+        // Cấp cuối của dãy thư mục vẽ chữ đậm, nên đo mọi cấp bằng chữ đậm cho đủ chỗ.
+        send(self.crumbs, WM_SETFONT, theme::fonts().strong.0 as usize, 1);
+        // Đệm hai đầu 16, cộng 3 điểm hở giữa hai tab.
+        send(self.tabs, TCM_SETPADDING, 0, self.scale(17) as isize);
+        send(
+            self.tabs,
+            TCM_SETITEMSIZE,
+            0,
+            (self.scale(29) << 16) as isize,
+        );
     }
 
     pub fn layout(&self) {
@@ -373,34 +426,71 @@ impl Ui {
         unsafe {
             let _ = GetClientRect(self.window, &mut area);
             let (width, height) = (area.right, area.bottom);
-            let gap = self.scale(4);
-            let row = GetSystemMetricsForDpi(SM_CYSMICON, self.dpi as u32) + self.scale(10);
-            let tabs = row + self.scale(2);
+            let px = |value| self.scale(value);
             let place = |control: HWND, x: i32, y: i32, w: i32, h: i32| {
                 let _ = MoveWindow(control, x, y, w.max(0), h.max(0), true);
             };
-            place(self.tabs, gap, gap, width - 2 * gap, tabs);
-            let mut y = gap + tabs + gap;
-            let square = row + self.scale(4);
-            let (filter, find, menu) = (self.scale(180), self.scale(64), self.scale(76));
-            place(self.back, gap, y, square, row);
-            place(self.forward, gap + square, y, square, row);
-            place(self.up, gap + 2 * square, y, square, row);
-            let left = 2 * gap + 3 * square;
-            let right = width - gap - menu - gap - find - filter;
-            place(self.address, left, y, right - gap - left, row);
-            place(self.crumbs, left, y, right - gap - left, row);
+            // Windows chừa 2 điểm trước tab đầu tiên và ở trên mọi tab.
+            let mut tab = RECT::default();
+            send(self.tabs, TCM_GETITEMRECT, 0, &raw mut tab as isize);
+            let left = px(8) - 2;
+            let (strip, tall) = (px(36), tab.bottom);
+            place(self.tabs, left, strip - tall, width - left, tall);
+            let (row, high) = (px(41), px(28));
+            place(self.back, px(8), row, high, high);
+            place(self.forward, px(39), row, high, high);
+            place(self.up, px(70), row, high, high);
+            place(self.find, width - px(151), row, px(64), high);
+            place(self.menu, width - px(84), row, px(76), high);
+            let search = RECT {
+                left: width - px(337),
+                top: row,
+                right: width - px(157),
+                bottom: row + high,
+            };
+            let address = RECT {
+                left: px(104),
+                right: search.left - px(6),
+                ..search
+            };
+            let wide = address.right - address.left;
+            place(self.crumbs, address.left, row, wide, high);
             crumbs::fit(self.crumbs);
-            place(self.filter, right, y, filter, row);
-            place(self.find, right + filter, y, find, row);
-            place(self.menu, width - gap - menu, y, menu, row);
-            y += row + gap;
+            // Ô gõ cao đúng một dòng chữ, nằm giữa ô bo góc do cửa sổ chính vẽ.
+            let line = theme::fonts().line;
+            let middle = row + (high - line) / 2;
+            let inner = px(30);
+            place(self.filter, search.left + inner, middle, px(180 - 38), line);
+            place(
+                self.address,
+                address.left + px(9),
+                middle,
+                wide - px(18),
+                line,
+            );
+            let mut y = px(74);
+            let bar = RECT {
+                left: 0,
+                top: strip,
+                right: width,
+                bottom: y,
+            };
+            frame::set(
+                self.window,
+                Frame {
+                    bar,
+                    search,
+                    address,
+                    filter: self.filter,
+                    typed: self.address,
+                },
+            );
             let _ = ShowWindow(self.banner, if self.has_banner { SW_SHOW } else { SW_HIDE });
             if self.has_banner {
-                place(self.banner, 0, y, width, row);
-                y += row;
+                place(self.banner, 0, y, width, high);
+                y += high;
             }
-            let bar = row;
+            let bar = px(34);
             place(self.status, 0, height - bar, width, bar);
             let high = height - bar - y;
             let [side, end] = self.edges(width);
@@ -472,7 +562,7 @@ impl Ui {
     }
     /// Nút điều kiện có dấu chấm khi đang có điều kiện.
     pub fn show_finding(&self, active: bool) {
-        set_text(self.find, if active { "Lọc ●" } else { "Lọc ▾" });
+        set_text(self.find, if active { "Lọc ●" } else { "Lọc" });
     }
     /// Đổi giữa ô gõ đường dẫn và dãy thư mục.
     pub fn show_address_box(&self, typing: bool) {
@@ -486,6 +576,7 @@ impl Ui {
             let _ = ShowWindow(hidden, SW_HIDE);
             let _ = ShowWindow(shown, SW_SHOW);
         }
+        frame::boxes_changed(self.window);
     }
     pub fn set_filter(&self, text: &str) {
         set_text(self.filter, text);

@@ -15,11 +15,11 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, DeleteMenu, DestroyMenu, EN_CHANGE, EN_KILLFOCUS,
-                GetClientRect, GetCursorPos, GetMenuItemCount, GetParent, GetWindowRect, HMENU,
-                MF_BYPOSITION, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG,
-                PostMessageW, SetMenuDefaultItem, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTALIGN,
-                TPM_RIGHTBUTTON, TRACK_POPUP_MENU_FLAGS, TrackPopupMenu, WM_KEYDOWN, WM_MBUTTONUP,
-                WM_MOUSEWHEEL, WM_SYSKEYDOWN,
+                EN_SETFOCUS, GetClientRect, GetCursorPos, GetMenuItemCount, GetParent,
+                GetWindowRect, HMENU, MF_BYPOSITION, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR,
+                MF_STRING, MSG, PostMessageW, SetMenuDefaultItem, TPM_LEFTALIGN, TPM_RETURNCMD,
+                TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TRACK_POPUP_MENU_FLAGS, TrackPopupMenu,
+                WM_KEYDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_SYSKEYDOWN,
             },
         },
     },
@@ -34,7 +34,7 @@ use crate::model::{
 use super::{
     WM_ADDRESS_LEFT, actions, clipboard, columns,
     controls::{ID_ADDRESS, ID_BANNER, ID_FILTER, Ui, send},
-    crumbs, list, look, notify, places,
+    crumbs, frame, list, look, notify, places,
     shell_menu::{self, Shape},
     theme, with,
 };
@@ -163,6 +163,9 @@ pub fn shortcut(ui: Ui, message: &MSG) -> bool {
 /// WM_COMMAND: nút bấm, dải chế độ thử, ô lọc.
 pub fn command_message(window: HWND, wparam: WPARAM) {
     let (id, code) = (wparam.0 & 0xFFFF, (wparam.0 >> 16) as u32);
+    if matches!(id, ID_FILTER | ID_ADDRESS) && matches!(code, EN_SETFOCUS | EN_KILLFOCUS) {
+        frame::boxes_changed(window);
+    }
     if id == ID_FILTER && code == EN_CHANGE {
         if let Some(ui) = actions::ui() {
             theme::hint_changed(ui);

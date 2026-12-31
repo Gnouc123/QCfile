@@ -380,6 +380,11 @@ impl Canvas<'_> {
         }
     }
 
+    /// Ký hiệu trong Segoe MDL2 Assets, canh giữa ô.
+    pub fn glyph(&self, code: u16, area: RECT, font: HFONT, color: u32) {
+        self.units(&mut [code], area, font, color, DT_CENTER);
+    }
+
     fn units(
         &self,
         units: &mut [u16],
@@ -430,6 +435,31 @@ fn font(name: PCWSTR, size: i32, weight: i32, quality: FONT_QUALITY, dpi: i32) -
     }
 }
 
+fn line_height(font: HFONT) -> i32 {
+    let mut size = TEXTMETRICW::default();
+    // SAFETY: DC tạm hủy ngay sau khi đo; `size` là biến cục bộ.
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let old = SelectObject(dc, font.into());
+        let _ = GetTextMetricsW(dc, &mut size);
+        SelectObject(dc, old);
+        let _ = DeleteDC(dc);
+    }
+    size.tmHeight
+}
+
+/// Mã các ký hiệu trong Segoe MDL2 Assets.
+pub mod glyph {
+    pub const BACK: u16 = 0xE72B;
+    pub const FORWARD: u16 = 0xE72A;
+    pub const UP: u16 = 0xE74A;
+    pub const ADD: u16 = 0xE710;
+    pub const SEARCH: u16 = 0xE721;
+    pub const FILTER: u16 = 0xE71C;
+    pub const MENU: u16 = 0xE700;
+    pub const RIGHT: u16 = 0xE76C;
+}
+
 /// Bộ phông của một cửa sổ. Tạo lại khi đổi DPI.
 pub struct Fonts {
     pub dpi: i32,
@@ -438,24 +468,45 @@ pub struct Fonts {
     pub strong: HFONT,
     /// Chữ phụ, 12.
     pub small: HFONT,
+    /// Ký hiệu 16, 14 (kính lúp trong ô tìm) và 10.
+    pub symbol: HFONT,
+    pub symbol_medium: HFONT,
+    pub symbol_small: HFONT,
+    /// Chiều cao một dòng chữ thường, tính theo điểm ảnh.
+    pub line: i32,
 }
 
 impl Fonts {
     pub fn new(dpi: i32) -> Self {
         const SEMIBOLD: i32 = 600;
         let text = |size, weight| font(w!("Segoe UI"), size, weight, CLEARTYPE_QUALITY, dpi);
+        // ClearType làm ký hiệu mảnh bị viền màu.
+        let symbol = |size| font(w!("Segoe MDL2 Assets"), size, 400, ANTIALIASED_QUALITY, dpi);
+        let normal = text(13, 400);
         Self {
             dpi,
-            normal: text(13, 400),
+            normal,
             strong: text(13, SEMIBOLD),
             small: text(12, 400),
+            symbol: symbol(16),
+            symbol_medium: symbol(14),
+            symbol_small: symbol(10),
+            line: line_height(normal),
         }
     }
 }
 
 impl Drop for Fonts {
     fn drop(&mut self) {
-        for font in [self.normal, self.strong, self.small] {
+        let all = [
+            self.normal,
+            self.strong,
+            self.small,
+            self.symbol,
+            self.symbol_medium,
+            self.symbol_small,
+        ];
+        for font in all {
             // SAFETY: phông do `new` tạo; mọi control đã nhận phông khác.
             let _ = unsafe { DeleteObject(font.into()) };
         }
@@ -516,6 +567,34 @@ mod tests {
             [26, 33, 39]
         );
         assert_eq!([mix(0, 0xFFFFFF, 0), mix(0, 0xFFFFFF, 255)], [0, 0xFFFFFF]);
+    }
+
+    /// Ký hiệu nào cũng phải có trong phông của Windows, nếu không thì hiện thành ô vuông.
+    #[test]
+    fn phong_co_du_ky_hieu() {
+        use glyph::*;
+        let codes = [BACK, FORWARD, UP, ADD, SEARCH, FILTER, MENU, RIGHT];
+        let mut found = [0u16; 8];
+        let fonts = Fonts::new(96);
+        // SAFETY: hai mảng dài bằng nhau; DC tạm hủy ngay sau khi hỏi.
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            let old = SelectObject(dc, fonts.symbol.into());
+            let text = PCWSTR(codes.as_ptr());
+            let count = codes.len() as i32;
+            GetGlyphIndicesW(
+                dc,
+                text,
+                count,
+                found.as_mut_ptr(),
+                GGI_MARK_NONEXISTING_GLYPHS,
+            );
+            SelectObject(dc, old);
+            let _ = DeleteDC(dc);
+        }
+        for (code, index) in codes.iter().zip(found) {
+            assert_ne!(index, 0xFFFF, "thiếu ký hiệu {code:04X}");
+        }
     }
 
     /// Chữ thường phải đọc được trên mọi nền: tương phản ít nhất 4,5.

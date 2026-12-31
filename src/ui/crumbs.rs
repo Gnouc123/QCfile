@@ -33,6 +33,8 @@ use crate::model::place;
 /// Mã của nút đầu dãy; các nút sau cộng dần theo cấp thư mục.
 const FIRST: usize = 1000;
 const DEEPEST: usize = 1000;
+/// Đuôi chữ của các cấp trước. `theme::draw_crumbs` vẽ mũi tên thay cho nó.
+pub const ARROW: &str = "  ›";
 
 thread_local! {
     /// Thư mục đang hiện, để xếp lại khi cửa sổ đổi cỡ.
@@ -93,7 +95,7 @@ fn fill(bar: HWND, levels: &[PathBuf], hidden: usize) {
             place::title(level).trim_end_matches('\\').to_owned()
         };
         if index + 1 < levels.len() {
-            text += "  ›";
+            text += ARROW;
         }
         let text = HSTRING::from(text);
         let button = TBBUTTON {

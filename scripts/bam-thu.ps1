@@ -470,8 +470,8 @@ try {
         $edit = [Win]::FindWindowEx($main, [IntPtr]::Zero, "Edit", $null)
         $parts = [ordered]@{
             "tab" = [Win]::FindWindowEx($main, [IntPtr]::Zero, "SysTabControl32", $null)
-            "nút lùi" = [Win]::FindWindowEx($main, [IntPtr]::Zero, "Button", "◀")
-            "nút Menu" = [Win]::FindWindowEx($main, [IntPtr]::Zero, "Button", "Menu ▾")
+            "nút lùi" = [Win]::FindWindowEx($main, [IntPtr]::Zero, "Button", "Lùi")
+            "nút Menu" = [Win]::FindWindowEx($main, [IntPtr]::Zero, "Button", "Menu")
             "thanh địa chỉ" = [Win]::FindWindowEx($main, [IntPtr]::Zero, "ToolbarWindow32", $null)
             "ô lọc" = [Win]::FindWindowEx($main, $edit, "Edit", $null)
             "cột trái" = [Win]::FindWindowEx($main, [IntPtr]::Zero, "SysTreeView32", $null)
@@ -514,7 +514,7 @@ try {
     Start-Sleep -Milliseconds 500
     Test-Colors $true "toi-mo-lai"
     # Menu mở thì app chờ, nên bấm bằng tin gửi đi, không chờ trả lời.
-    $button = [Win]::FindWindowEx($script:app.MainWindowHandle, [IntPtr]::Zero, "Button", "Menu ▾")
+    $button = [Win]::FindWindowEx($script:app.MainWindowHandle, [IntPtr]::Zero, "Button", "Menu")
     Click $button 10 10
     Start-Sleep -Milliseconds 700
     $menu = [Win]::FindWindow("#32768", $null)

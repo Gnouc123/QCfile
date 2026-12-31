@@ -1,7 +1,14 @@
 //! Các phần của giao diện, vẽ bằng `style`. Kích thước ghi ở 96 DPI.
 
-use windows::Win32::UI::Controls::{
-    CDIS_DISABLED, CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED, NMCUSTOMDRAW, NMCUSTOMDRAW_DRAW_STATE_FLAGS,
+use windows::Win32::{
+    Foundation::HWND,
+    UI::{
+        Controls::{
+            CDIS_DISABLED, CDIS_FOCUS, CDIS_HOT, CDIS_SELECTED, NMCUSTOMDRAW,
+            NMCUSTOMDRAW_DRAW_STATE_FLAGS,
+        },
+        Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent},
+    },
 };
 
 use super::style::{Colors, Fonts, Round, paint, scale};
@@ -13,6 +20,7 @@ use super::style::{Colors, Fonts, Round, paint, scale};
 pub unsafe fn button(
     info: &NMCUSTOMDRAW,
     text: &str,
+    glyph: Option<u16>,
     under: u32,
     (colors, fonts): (&Colors, &Fonts),
 ) {
@@ -38,9 +46,31 @@ pub unsafe fn button(
                 canvas.round(area, radius, Round::All, back);
             }
             let ink = if is_off { colors.disabled } else { colors.text };
-            canvas.label(text, area, fonts.normal, ink, has_line);
+            let mut words = area;
+            if let Some(code) = glyph {
+                let mut place = area;
+                if !text.is_empty() {
+                    place.left += scale(10, fonts.dpi);
+                    place.right = place.left + scale(16, fonts.dpi);
+                    words.left = place.right;
+                }
+                canvas.glyph(code, place, fonts.symbol, ink);
+            }
+            canvas.label(text, words, fonts.normal, ink, has_line);
         });
     }
+}
+
+/// Nhờ Windows báo `WM_MOUSELEAVE`. Gọi trong mỗi `WM_MOUSEMOVE`.
+pub fn watch_leave(window: HWND) {
+    let mut event = TRACKMOUSEEVENT {
+        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+        dwFlags: TME_LEAVE,
+        hwndTrack: window,
+        dwHoverTime: 0,
+    };
+    // SAFETY: `event` là biến cục bộ, cỡ đã điền.
+    let _ = unsafe { TrackMouseEvent(&mut event) };
 }
 
 /// Người dùng đã bấm Alt hoặc bật "gạch chân phím tắt" trong Windows.
