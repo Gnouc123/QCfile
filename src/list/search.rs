@@ -7,7 +7,7 @@ use std::{
     os::windows::ffi::{OsStrExt, OsStringExt},
     path::Path,
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError},
     },
@@ -26,6 +26,7 @@ use crate::{
     },
     model::{
         entry::Entry,
+        kept::Kept,
         text::{fold, matches},
         view::View,
     },
@@ -223,14 +224,16 @@ impl Pace {
 /// Tìm các mục nằm sâu hơn `folder` một cấp trở lên; mục nằm ngay trong `folder` thì danh sách đã
 /// có, chỉ cần báo mục nào có chữ trong nội dung. Thư mục ở gần được tìm trước.
 /// Tìm trong nội dung thì luồng gọi phải bật COM. `skip` là các mục đã hiện, không gửi lại.
+/// `kept` là chữ nhớ từ các lần tìm trước trong chính `folder`.
 pub fn search(
     folder: &Path,
     view: &View,
     skip: &HashSet<OsString>,
+    kept: &Kept,
     stop: &AtomicBool,
     send: &mut dyn FnMut(Part),
 ) {
-    search_at(folder, view, skip, stop, send, Pace::of_this_pc());
+    search_at(folder, view, skip, kept, stop, send, Pace::of_this_pc());
 }
 
 /// Như `search`, với số luồng chọn sẵn. Luồng gọi đi hết các thư mục trước để mục khớp tên hiện ngay,
@@ -239,6 +242,7 @@ pub fn search_at(
     folder: &Path,
     view: &View,
     skip: &HashSet<OsString>,
+    kept: &Kept,
     stop: &AtomicBool,
     send: &mut dyn FnMut(Part),
     pace: Pace,
@@ -249,11 +253,13 @@ pub fn search_at(
     } else {
         (1, 1)
     };
+    kept.start();
     let (give, take) = mpsc::sync_channel(waiting.max(1));
     let (tell, told) = mpsc::channel();
     let queue = Queue {
         folder,
-        query: fold(&view.filter),
+        query: fold(&view.filter).into(),
+        kept,
         take: Mutex::new(take),
         stop,
         is_enough: AtomicBool::new(false),
@@ -297,13 +303,14 @@ enum End {
 
 /// File chờ xem nội dung, và nó có nằm ngay trong thư mục đang xem không.
 type Job = (Entry, bool);
-/// File đã xem, kèm câu trả lời của `content::contains`.
+/// File đã xem, kèm câu trả lời của `Queue::has_text`.
 type Answer = (Job, Option<bool>);
 
 /// Các file chờ đọc, dùng chung cho mọi luồng.
 struct Queue<'a> {
     folder: &'a Path,
-    query: String,
+    query: Arc<str>,
+    kept: &'a Kept,
     take: Mutex<Receiver<Job>>,
     stop: &'a AtomicBool,
     is_enough: AtomicBool,
@@ -326,9 +333,19 @@ impl Queue<'_> {
     }
 
     fn read(&self, job: Job) -> Answer {
-        let path = self.folder.join(&job.0.name);
-        let has_text = content::contains(&path, &job.0, &self.query);
+        let has_text = self.has_text(&job.0);
         (job, has_text)
+    }
+
+    /// Nội dung có đủ các từ cần tìm không. `None` là không đọc được.
+    fn has_text(&self, entry: &Entry) -> Option<bool> {
+        if let Some(known) = self.kept.answer(entry, &self.query) {
+            return Some(known);
+        }
+        let text = content::folded(&self.folder.join(&entry.name), entry).ok()?;
+        let has_text = text.as_ref().is_some_and(|text| matches(text, &self.query));
+        self.kept.remember(entry, &self.query, text, has_text);
+        Some(has_text)
     }
 
     /// Việc của một luồng phụ.

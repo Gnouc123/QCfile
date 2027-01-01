@@ -10,12 +10,7 @@ use zip::ZipArchive;
 
 use super::filter;
 use crate::{
-    model::{
-        decode,
-        entry::Entry,
-        text::{fold, matches},
-        view::Type,
-    },
+    model::{decode, entry::Entry, text::fold, view::Type},
     win::verbatim,
 };
 
@@ -57,15 +52,13 @@ pub fn may_have_text(entry: &Entry) -> bool {
     !(entry.is_dir() || entry.is_cloud() || entry.size == 0 || is_hopeless(entry))
 }
 
-/// Nội dung có đủ các từ trong `query` (đã bỏ dấu) không. `None` là không đọc được.
-pub fn contains(path: &Path, entry: &Entry, query: &str) -> Option<bool> {
+/// Chữ trong file, đã bỏ dấu. `Ok(None)` là file không có chữ.
+pub fn folded(path: &Path, entry: &Entry) -> Result<Option<String>, Unread> {
     if !may_have_text(entry) {
-        return Some(false);
+        return Ok(None);
     }
-    match text(path, &entry.extension(), LARGEST) {
-        Ok(text) => Some(text.is_some_and(|text| matches(&fold(&text), query))),
-        Err(Unread) => None,
-    }
+    let text = text(path, &entry.extension(), LARGEST)?;
+    Ok(text.map(|text| fold(&text)))
 }
 
 /// Không đọc được: thiếu quyền, đang bị khóa, hỏng, có mật khẩu, hoặc quá lớn.

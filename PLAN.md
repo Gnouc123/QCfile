@@ -189,6 +189,7 @@ Mỗi file tối đa khoảng 400 dòng. `main.rs` của QCphoto dài 5.453 dòn
 - **Giao diện:** không bao giờ đọc ổ đĩa quá vài mili giây.
 - **Đọc thư mục:** luồng riêng, mỗi lượt có số thứ tự; kết quả của lượt cũ bị bỏ. WinRust chờ tối đa 60 ms: đọc xong thì hiện ngay, chưa xong thì giữ thư mục cũ trên màn hình cho tới khi có dòng mới. Làm theo cách này để không nháy.
 - **Tìm trong nội dung:** luồng tìm đi hết các thư mục trước, gửi ngay mục khớp tên và đưa file cần đọc vào hàng chờ tối đa 20.000 file; rồi cùng một luồng phụ (hai, nếu máy có từ bốn nhân thật) đọc nội dung. Hàng đầy thì luồng tìm tự đọc bớt. Chỉ báo xong khi mọi luồng đã dừng.
+- **Nhớ chữ khi tìm trong nội dung** (`src/model/kept.rs`): giữ chữ trong RAM theo khối 1 MB, tối đa 24 khối, và câu trả lời của tối đa 40.000 file. Chỉ dùng khi cỡ và giờ sửa còn khớp. Đầy thì không bỏ chữ của chính lần tìm đang chạy: đọc lần lượt mà bỏ cái cũ nhất thì lần sau không trúng cái nào. Chữ không đủ chỗ thì vẫn nhờ câu trả lời cũ mà khỏi đọc: file không có `hoa` thì chắc chắn không có `hoa don`. F5 hay thao tác của app thì bỏ hết.
 - **Biểu tượng:** hiện biểu tượng chung theo đuôi file trước, luồng riêng thay biểu tượng thật sau.
 - **Thao tác file:** một luồng COM (STA) có vòng nhận tin riêng, **mỗi lúc một việc**, việc sau xếp hàng.
 

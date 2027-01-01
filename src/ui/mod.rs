@@ -78,7 +78,7 @@ use windows::{
                 WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DEVICECHANGE,
                 WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_LBUTTONDOWN,
                 WM_LBUTTONUP, WM_MOUSEMOVE, WM_NOTIFY, WM_PAINT, WM_QUERYENDSESSION, WM_SETCURSOR,
-                WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOLORCHANGE,
+                WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOLORCHANGE, WM_TIMER,
             },
         },
     },
@@ -629,6 +629,9 @@ extern "system" fn window_proc(
     unsafe {
         match message {
             WM_EVENT => drain(),
+            WM_TIMER if wparam.0 == search::FORGET => {
+                with(|app| app.forget_kept());
+            }
             WM_SELECTION => {
                 list::selection_seen();
                 with(|app| app.show_status());

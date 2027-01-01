@@ -12,7 +12,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::{
+    System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
+    UI::WindowsAndMessaging::{KillTimer, SetTimer},
+};
 
 use super::{App, Event, list};
 use crate::{
@@ -21,6 +24,7 @@ use crate::{
     model::{
         entry::Entry,
         format,
+        kept::Kept,
         text::fold,
         view::{Find, View},
     },
@@ -32,6 +36,13 @@ const WAIT: Duration = Duration::from_millis(300);
 const QUICK_WAIT: Duration = Duration::from_millis(50);
 /// Vừa sửa file thì QCsearch có thể chưa biết: trong khoảng này không hỏi nó.
 const SETTLE: Duration = Duration::from_secs(1);
+
+/// Đồng hồ của cửa sổ chính, báo lúc bỏ chữ đã nhớ.
+pub const FORGET: usize = 1;
+/// Giữ chữ đã nhớ chừng này từ lần tìm cuối, và chừng này sau khi thôi tìm: xóa hết để gõ chữ khác thì
+/// vẫn còn dùng được. Tính bằng mili giây.
+const KEEP: u32 = 120_000;
+const KEEP_IDLE: u32 = 10_000;
 
 /// Thư mục, chữ cần tìm, các điều kiện, có xem file ẩn không.
 type Asked = (PathBuf, String, Find, bool);
@@ -56,6 +67,8 @@ pub struct Search {
     changed: Option<Instant>,
     /// Các mục cần chọn khi lần tìm lại xong.
     pub select: Vec<OsString>,
+    /// Chữ của các file trong thư mục này, đã đọc ở các lần tìm trước.
+    kept: Option<(PathBuf, Arc<Kept>)>,
 }
 
 impl Drop for Search {
@@ -68,7 +81,17 @@ impl App {
     /// Bắt đầu, bỏ hoặc giữ việc tìm cho khớp với thư mục và chữ đang gõ.
     pub fn update_search(&mut self) {
         let view = self.view();
-        let wanted = asked(self.folder(), &view);
+        let folder = self.folder();
+        if self.search.again
+            || self
+                .search
+                .kept
+                .as_ref()
+                .is_some_and(|kept| kept.0 != folder)
+        {
+            self.forget_kept();
+        }
+        let wanted = asked(folder, &view);
         let same = wanted == self.search.asked;
         let again = std::mem::take(&mut self.search.again);
         if again {
@@ -86,8 +109,19 @@ impl App {
         self.fit_columns();
         let Some((folder, ..)) = wanted else {
             self.search.select.clear();
+            self.forget_kept_after(KEEP_IDLE);
             return;
         };
+        let kept = if view.find.content {
+            let (_, kept) = self
+                .search
+                .kept
+                .get_or_insert_with(|| (folder.clone(), Arc::default()));
+            kept.clone()
+        } else {
+            Arc::default()
+        };
+        self.forget_kept_after(if view.find.content { KEEP } else { KEEP_IDLE });
         let is_fresh = self
             .search
             .changed
@@ -119,12 +153,28 @@ impl App {
                 }
                 // SAFETY: bật COM cho luồng này để lấy chữ trong PDF, tắt lại khi xong.
                 let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
-                search(&folder, &view, &shown, &stop, &mut send);
+                search(&folder, &view, &shown, &kept, &stop, &mut send);
                 if com {
                     // SAFETY: đi cặp với lần bật thành công.
                     unsafe { CoUninitialize() };
                 }
             });
+    }
+
+    /// Bỏ chữ đã nhớ sau `wait` mili giây, trừ khi có lần tìm khác đặt lại.
+    fn forget_kept_after(&self, wait: u32) {
+        if self.search.kept.is_some() {
+            // SAFETY: đồng hồ của cửa sổ thuộc luồng này.
+            unsafe { SetTimer(Some(self.ui.window), FORGET, wait, None) };
+        }
+    }
+
+    /// Luồng đang tìm còn dùng thì chữ được bỏ khi luồng đó xong.
+    pub fn forget_kept(&mut self) {
+        if self.search.kept.take().is_some() {
+            // SAFETY: đồng hồ của cửa sổ thuộc luồng này; không có thì hàm chỉ báo lỗi.
+            let _ = unsafe { KillTimer(Some(self.ui.window), FORGET) };
+        }
     }
 
     pub fn found(&mut self, run: u64, part: Part) {
@@ -160,6 +210,7 @@ impl App {
             }
         }
         if part.is_last {
+            self.forget_kept_after(KEEP);
             self.read_details();
         }
         if is_quiet || self.busy > 0 {

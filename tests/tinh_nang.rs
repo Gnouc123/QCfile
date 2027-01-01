@@ -174,6 +174,7 @@ fn found(folder: &Path, filter: &str, find: Find) -> (Vec<String>, Vec<String>) 
         folder,
         &view,
         &std::collections::HashSet::new(),
+        &qcfile::model::kept::Kept::default(),
         &AtomicBool::new(false),
         &mut |part| {
             let text = |name: &std::ffi::OsString| name.to_string_lossy().into_owned();

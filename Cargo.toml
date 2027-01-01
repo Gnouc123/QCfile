@@ -50,9 +50,9 @@ windows = { version = "0.101", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-# Pipe giả để thử phần hỏi QCsearch.
+# Pipe giả để thử phần hỏi QCsearch; đo RAM khi tìm trong nội dung.
 [target.'cfg(windows)'.dev-dependencies]
-windows = { version = "0.101", features = ["Win32_System_Pipes"] }
+windows = { version = "0.101", features = ["Win32_System_Pipes", "Win32_System_ProcessStatus"] }
 
 [profile.release]
 opt-level = 3

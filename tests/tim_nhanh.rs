@@ -280,10 +280,17 @@ fn add(rows: &mut Vec<Row>, part: Part) {
 fn walked(folder: &Path, view: &View, skip: &HashSet<OsString>) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut is_done = false;
-    search(folder, view, skip, &AtomicBool::new(false), &mut |part| {
-        is_done |= part.is_last;
-        add(&mut rows, part);
-    });
+    search(
+        folder,
+        view,
+        skip,
+        &qcfile::model::kept::Kept::default(),
+        &AtomicBool::new(false),
+        &mut |part| {
+            is_done |= part.is_last;
+            add(&mut rows, part);
+        },
+    );
     assert!(is_done);
     rows
 }
