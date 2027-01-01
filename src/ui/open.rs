@@ -128,6 +128,11 @@ fn needs_explorer(path: &Path) -> Option<Refusal> {
     }
 }
 
+const BEAT: Duration = Duration::from_millis(40);
+/// Hộp hiện ngắn hơn chừng này thì chưa ai kịp đọc và bấm: không có Explorer, hộp của SmartScreen có khi
+/// lên phía trước một thoáng rồi tự mất.
+const READ: Duration = Duration::from_millis(700);
+
 /// Canh xem Windows có hiện hộp hỏi nào trong lúc mở file không.
 struct BoxWatch {
     stop: Arc<AtomicBool>,
@@ -143,13 +148,14 @@ impl BoxWatch {
         let thread = thread::Builder::new()
             .name("canh-hop-hoi".into())
             .spawn(move || {
+                let mut seen = Duration::ZERO;
                 while !flag.load(Ordering::Relaxed) {
                     if own_windows().iter().any(|new| !before.contains(new)) || is_asking() {
-                        return true;
+                        seen += BEAT;
                     }
-                    thread::sleep(Duration::from_millis(40));
+                    thread::sleep(BEAT);
                 }
-                false
+                seen >= READ
             });
         Self {
             stop,
@@ -266,13 +272,6 @@ fn run(mail: &Mailbox, path: &Path, how: How) {
     // SAFETY: các chuỗi trong `info` sống tới hết lời gọi. Lỗi thì Windows tự báo, trừ lỗi "đã hủy".
     let result = unsafe { ShellExecuteExW(&mut info) };
     let saw_box = watch.is_some_and(BoxWatch::saw_box);
-    if target.is_some() {
-        mail.send(Event::Progress(format!(
-            "TẠM: {saw_box} {:?} {:?}",
-            result.as_ref().err().map(|error| error.code()),
-            is_asking()
-        )));
-    }
     if let (Some(target), Err(error)) = (target, &result)
         && error.code() == ERROR_CANCELLED.to_hresult()
         && !saw_box

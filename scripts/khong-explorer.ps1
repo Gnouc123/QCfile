@@ -185,6 +185,9 @@ try {
     # SmartScreen thật: không có Explorer thì nó chặn, trả mã 1223 mà không hiện hộp nào.
     Close-Box
     "ĐO | hỏi từ ngoài QCfile: $([Kx]::Ask($program)), đã chạy $(Test-Path $ran), cửa sổ: $([Kx]::Everything())" | Out-Host
+    # Hộp của SmartScreen có lúc thoáng hiện rồi mất, nên thử vài lần.
+    foreach ($n in 1..4) { Close-Box; Check "SmartScreen chặn âm thầm, lượt $n" { Open-File $program } { (Names (Box)) -like "*có thể SmartScreen*" -and -not (Test-Path $ran) } }
+    Close-Box
     Check "SmartScreen chặn âm thầm thì nói rõ" { Open-File $program } { (Names (Box)) -like "*có thể SmartScreen*" -and -not (Test-Path $ran) }
     Check "bấm Mở Thuộc tính" { [Kx]::PostMessageW((Box), 0x466, [IntPtr]100, $none) | Out-Null } { (Names (Box)) -like "*Unblock*" }
     Check "QCfile không tự bỏ chặn" { Close-Box } { (Get-Content $program -Stream Zone.Identifier) -contains "ZoneId=3" } 1
