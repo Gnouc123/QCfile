@@ -16,7 +16,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use chung::{Lab, pack, pdf};
@@ -26,6 +26,7 @@ use qcfile::{
         search::{LIMIT, Pace, search, search_at},
     },
     model::{
+        kept::Kept,
         text::{fold, matches},
         view::{Find, View},
     },
@@ -72,10 +73,10 @@ fn one_by_one(folder: &Path, view: &View) -> Found {
             let has_text = if matches(&entry.key, &query) {
                 false
             } else {
-                match content::contains(&folder.join(&entry.name), &entry, &query) {
-                    Some(true) => true,
-                    Some(false) => continue,
-                    None => {
+                match content::folded(&folder.join(&entry.name), &entry) {
+                    Ok(Some(text)) if matches(&text, &query) => true,
+                    Ok(_) => continue,
+                    Err(_) => {
                         found.unopened += 1;
                         continue;
                     }
@@ -99,6 +100,11 @@ struct Times {
 
 /// Tìm bằng cách mới. Mỗi mục chỉ được gửi một lần, và chỉ báo xong một lần.
 fn threaded(folder: &Path, view: &View, pace: Pace) -> (Found, Times) {
+    again(folder, view, pace, &Kept::default())
+}
+
+/// Như `threaded`, với chữ đã nhớ từ các lần trước.
+fn again(folder: &Path, view: &View, pace: Pace, kept: &Kept) -> (Found, Times) {
     let start = Instant::now();
     let mut found = Found::default();
     let mut names = Duration::ZERO;
@@ -108,6 +114,7 @@ fn threaded(folder: &Path, view: &View, pace: Pace) -> (Found, Times) {
         folder,
         view,
         &skip,
+        kept,
         &stop,
         &mut |part| {
             assert!(!is_done, "đã báo xong thì không gửi nữa");
@@ -231,9 +238,16 @@ fn dung_ngay_va_khong_gui_tiep() {
                 stop.store(true, Ordering::Relaxed);
             });
             // `search` chỉ trả về khi mọi luồng đã dừng.
-            search(&lab.0, &view, &HashSet::new(), &stop, &mut |part| {
-                is_done |= part.is_last;
-            });
+            search(
+                &lab.0,
+                &view,
+                &HashSet::new(),
+                &Kept::default(),
+                &stop,
+                &mut |part| {
+                    is_done |= part.is_last;
+                },
+            );
         });
         // Máy rất nhanh có thể xong trước khi bị dừng.
         let Some(time) = *stopped.lock().unwrap() else {
@@ -326,4 +340,82 @@ fn do_toc_do() {
         );
         assert!(names < Duration::from_millis(500), "{names:?}");
     }
+}
+
+/// RAM riêng của tiến trình này, tính bằng MB.
+fn memory() -> usize {
+    use windows::Win32::System::{
+        ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+        Threading::GetCurrentProcess,
+    };
+    let mut counters = PROCESS_MEMORY_COUNTERS::default();
+    let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    // SAFETY: biến cục bộ, đúng cỡ.
+    unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) }.unwrap();
+    counters.PagefileUsage >> 20
+}
+
+/// Ghi file và lùi giờ sửa, vì file vừa sửa thì chưa được nhớ.
+fn old_file(lab: &Lab, name: &str, text: &str, minutes: u64) {
+    let path = lab.file(name, text);
+    let time = SystemTime::now() - Duration::from_secs(minutes * 60);
+    let file = fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(time).unwrap();
+}
+
+/// Gõ thêm và bớt chữ với 3.000 file đã nhớ: kết quả như đọc lại hết, mà không quá 100 ms.
+#[test]
+#[ignore = "chỉ chạy trên máy ảo"]
+fn do_toc_do_go_tiep() {
+    let lab = Lab::new("noi-dung-nho");
+    for number in 0..3000 {
+        let text = format!("phiếu nhập kho số {number} xi măng ").repeat(150);
+        let extra = ["hóa đơn", "hóa chất", "hoa", ""][number % 4];
+        let name = format!(r"Kho\{}\{}\ghi {number}.txt", number % 5, number % 12);
+        old_file(&lab, &name, &(text + extra), 60);
+    }
+    let before = memory();
+    let kept = Kept::default();
+    let first = again(&lab.0, &view("hoa", false), pace(2, 20_000), &kept).1;
+    println!(
+        "ĐO | tìm lần đầu 3.000 file nhỏ {:?}, giữ {} MB chữ",
+        first.all,
+        kept.bytes() >> 20
+    );
+    for query in [
+        "hoa d",
+        "hoa don",
+        "hoa",
+        "hóa c",
+        "kho so 77",
+        "kh",
+        "khong co",
+    ] {
+        let view = view(query, false);
+        let (found, times) = again(&lab.0, &view, pace(2, 20_000), &kept);
+        assert_eq!(found, one_by_one(&lab.0, &view), "{query}");
+        println!("ĐO | gõ tiếp “{query}”: {:?}", times.all);
+        assert!(times.all < Duration::from_millis(100), "{:?}", times.all);
+    }
+
+    // Sửa nội dung, cỡ giữ nguyên: phải thấy chữ mới, không còn thấy chữ cũ.
+    lab.file(r"Kho\sua.txt", "x");
+    old_file(&lab, r"Kho\sua.txt", "zebra", 50);
+    let count = |query: &str| {
+        let view = view(query, false);
+        again(&lab.0, &view, pace(2, 20_000), &kept).0.deep.len()
+    };
+    assert_eq!((count("zebra"), count("camel")), (1, 0));
+    old_file(&lab, r"Kho\sua.txt", "camel", 40);
+    assert_eq!((count("zebra"), count("camel")), (0, 1));
+    fs::write(lab.at(r"Kho\sua.txt"), "tiger").unwrap();
+    assert_eq!((count("camel"), count("tiger")), (0, 1));
+    fs::write(lab.at(r"Kho\sua.txt"), "zebra").unwrap();
+    assert_eq!((count("tiger"), count("zebra")), (0, 1));
+
+    let during = memory();
+    drop(kept);
+    let after = memory();
+    println!("ĐO | RAM: trước {before} MB, đang nhớ {during} MB, bỏ rồi {after} MB");
+    assert!(after <= before + 8, "{before} {during} {after}");
 }

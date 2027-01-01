@@ -6,6 +6,7 @@ pub mod drag;
 pub mod entry;
 pub mod format;
 pub mod history;
+pub mod kept;
 pub mod names;
 pub mod place;
 pub mod rules;

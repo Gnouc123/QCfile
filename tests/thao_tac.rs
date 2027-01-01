@@ -711,16 +711,23 @@ fn search(folder: &Path, query: &str, show_hidden: bool) -> (Vec<String>, u64) {
         show_hidden,
         ..words(query)
     };
-    list::search::search(folder, &view, &HashSet::new(), &stop, &mut |part| {
-        assert!(!is_done);
-        names.extend(
-            part.entries
-                .iter()
-                .map(|e| e.name.to_str().unwrap().to_owned()),
-        );
-        (seen, is_done) = (part.seen, part.is_last);
-        assert_eq!((part.unread, part.is_cut), (0, false));
-    });
+    list::search::search(
+        folder,
+        &view,
+        &HashSet::new(),
+        &qcfile::model::kept::Kept::default(),
+        &stop,
+        &mut |part| {
+            assert!(!is_done);
+            names.extend(
+                part.entries
+                    .iter()
+                    .map(|e| e.name.to_str().unwrap().to_owned()),
+            );
+            (seen, is_done) = (part.seen, part.is_last);
+            assert_eq!((part.unread, part.is_cut), (0, false));
+        },
+    );
     assert!(is_done);
     names.sort();
     (names, seen)
@@ -759,9 +766,14 @@ fn tim_trong_moi_thu_muc_con() {
     assert!(lab.at(&folders[0]).is_dir());
 
     let stop = AtomicBool::new(true);
-    list::search::search(&lab.0, &words("hoa"), &HashSet::new(), &stop, &mut |_| {
-        panic!("đã dừng")
-    });
+    list::search::search(
+        &lab.0,
+        &words("hoa"),
+        &HashSet::new(),
+        &qcfile::model::kept::Kept::default(),
+        &stop,
+        &mut |_| panic!("đã dừng"),
+    );
 
     let start = Instant::now();
     let (_, seen) = search(
