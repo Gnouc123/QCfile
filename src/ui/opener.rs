@@ -52,7 +52,10 @@ use windows::{
 use windows_core::IUnknownImpl;
 
 use super::{asked_path, send_to_window};
-use crate::{model::place, win::item_path};
+use crate::{
+    model::place,
+    win::{has_shell, item_path},
+};
 
 pub const SWITCH: &str = "--mo";
 
@@ -86,7 +89,8 @@ pub fn run() -> Result<()> {
     // Ghi tên trước khi mở, vì app kia chỉ chờ có hạn. Không ghi được thì vẫn mở thư mục như thường.
     let listener = path
         .as_deref()
-        .filter(|path| !place::is_virtual(path))
+        // `IShellWindows` là của Explorer: hỏi lúc không có Explorer có thể làm Windows gọi nó lên.
+        .filter(|path| !place::is_virtual(path) && has_shell())
         .and_then(|path| Listener::start(path).ok());
     if !send_to_window(1, path.iter().map(PathBuf::as_path)) {
         let mut main = process::Command::new(env::current_exe()?);

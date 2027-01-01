@@ -2,12 +2,12 @@
 
 use std::{env, path::PathBuf};
 
-use super::actions::{can_edit, targets};
+use super::actions::{can_edit, targets, unzip};
 use super::{
     clipboard,
     controls::{Ui, text_of},
     dialogs, home, list,
-    open::{How, open},
+    open::{How, Refusal, open},
     with,
 };
 use crate::{
@@ -51,6 +51,60 @@ pub fn open_path(ui: Ui, path: PathBuf, how: How) {
     }
     if let Some(mail) = with(|app| app.mail.clone()) {
         open(mail, path, how);
+    }
+}
+
+/// Nói vì sao file không mở ra, và cho cách làm tiếp.
+pub fn explain(ui: Ui, path: PathBuf, why: Refusal) {
+    let name = place::title(&path);
+    let ask = |title: &str, text: &str, buttons: &[&str]| {
+        let dialog = dialogs::Dialog {
+            title,
+            text,
+            buttons,
+            ..Default::default()
+        };
+        dialog.show(ui.window).0 == Some(0)
+    };
+    match why {
+        Refusal::Blocked => {
+            let text = format!(
+                "{name} tải từ mạng, nên có thể SmartScreen của Windows đã chặn mà không hiện hộp \
+                 nào. Nếu chính bạn vừa bấm hủy thì bỏ qua lời này.\n\nChỉ khi bạn tin nơi đã tải \
+                 file: bấm Mở Thuộc tính, ở thẻ Chung (General) đánh dấu Bỏ chặn (Unblock), bấm \
+                 OK rồi mở lại file. QCfile không tự bỏ chặn."
+            );
+            if ask(
+                "Windows không mở file này",
+                &text,
+                &["Mở Thuộc tính", "Đóng"],
+            ) {
+                open_path(ui, path, How::Properties);
+            }
+        }
+        Refusal::Cancelled => {
+            with(|app| app.say(format!("Windows báo việc mở {name} đã bị hủy.")));
+        }
+        Refusal::Zip => {
+            let text = format!(
+                "QCfile chưa xem được bên trong file ZIP, và File Explorer hiện không chạy. Giải nén \
+                 thì {name} vẫn còn nguyên, các file bên trong ra một thư mục mới cạnh nó."
+            );
+            if ask(
+                "Chưa xem được bên trong file ZIP",
+                &text,
+                &["Giải nén ra thư mục mới", "Đóng"],
+            ) {
+                unzip(ui, path);
+            }
+        }
+        Refusal::NeedsExplorer => {
+            let text = format!(
+                "Windows giao loại file của {name} cho File Explorer, mà File Explorer hiện không \
+                 chạy. Bấm chuột phải rồi chọn Mở bằng để dùng app khác."
+            );
+            dialogs::info(ui.window, "Chưa mở được loại file này", &text);
+        }
     }
 }
 

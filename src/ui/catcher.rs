@@ -5,6 +5,10 @@
 //! mục đang chọn, mở ở QCfile rồi đóng nó. Nơi QCfile không mở được (Control Panel, file ZIP, thư
 //! viện) thì trả cửa sổ lại nguyên vẹn. Lúc không có cửa sổ nào cần xem thì không có đồng hồ chạy.
 //!
+//! Windows không có Explorer làm giao diện (`GetShellWindow()` rỗng) thì tiến trình này nghỉ: không đụng
+//! cửa sổ nào, không hỏi Explorer, không có đồng hồ chạy. Explorer trở lại thì lần báo cửa sổ kế tiếp
+//! được xử lý như thường, không phải quét để biết.
+//!
 //! Không trông cậy hẳn vào mục Explorer đang chọn: trên máy ảo thử, lần đầu mở một thư mục Explorer
 //! không chọn gì cả. Vì vậy tiến trình này đọc luôn câu lệnh của `explorer.exe` vừa được gọi.
 //! Ý tưởng học từ rustyfiles (giấy phép MIT): https://github.com/gelenmedya/rustyfiles
@@ -63,7 +67,7 @@ use windows::{
 use super::send_to_window;
 use crate::{
     model::place,
-    win::{command_line, item_path},
+    win::{command_line, has_shell, item_path},
 };
 
 pub const SWITCH: &str = "--canh";
@@ -283,6 +287,9 @@ extern "system" fn on_event(
 }
 
 fn remember(window: HWND) {
+    if !has_shell() {
+        return;
+    }
     let mut id = 0;
     // SAFETY: `id` là biến cục bộ.
     unsafe { GetWindowThreadProcessId(window, Some(&mut id)) };
@@ -334,7 +341,8 @@ fn catch(window: HWND) {
             }
             known
         });
-        if known {
+        // Đang nghỉ: đã ghi là thấy rồi, nên Explorer trở lại cũng để yên cửa sổ này.
+        if known || !has_shell() {
             return;
         }
         // Làm trong suốt chứ không ẩn: ẩn thì mất quyền đứng trước, trả lại sẽ nằm sau app khác.
@@ -381,10 +389,23 @@ fn give_back(caught: Caught) {
     unveil(caught.window, caught.layered);
 }
 
+/// Explorer vừa thôi làm giao diện: trả lại các cửa sổ đang giữ, bỏ các lời gọi dở, tắt đồng hồ.
+fn rest() {
+    // SAFETY: đồng hồ của chính cửa sổ này.
+    let _ = unsafe { KillTimer(Some(HOST.get()), 1) };
+    CAUGHT.take().into_iter().for_each(give_back);
+    ASKED.take();
+}
+
 /// Xem lại từng cửa sổ đang chờ. Trong lúc hỏi Explorer, Windows có thể gọi lại vào đây hoặc báo cửa sổ
 /// mới, nên không được giữ `CAUGHT` khi hỏi.
 fn check() {
     if BUSY.replace(true) {
+        return;
+    }
+    if !has_shell() {
+        rest();
+        BUSY.set(false);
         return;
     }
     let left: Vec<Caught> = CAUGHT.take().into_iter().filter_map(step).collect();
@@ -536,7 +557,7 @@ fn open(folder: PathBuf, items: &Receiver<Vec<PathBuf>>, state: &AtomicU8) {
 
 /// Windows chỉ cho app vừa nhận chuột hay phím đưa cửa sổ lên trước. Gửi một tin chuột rỗng, không di
 /// chuyển và không bấm gì, để QCfile hiện lên trước chứ không nhấp nháy dưới taskbar.
-fn come_forward() {
+pub fn come_forward() {
     let nothing = INPUT {
         r#type: INPUT_MOUSE,
         ..Default::default()

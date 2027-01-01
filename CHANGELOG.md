@@ -1,5 +1,16 @@
 # Nhật ký thay đổi
 
+## 1.11.0
+
+Chuẩn bị để QCfile chạy được khi Windows không còn Explorer làm giao diện. Explorer vẫn chạy thì mọi thứ như cũ.
+
+- App khác nhờ QCfile mở thư mục và chọn sẵn file bằng lệnh `qcfile.exe --chon "đường dẫn"`. File không còn thì mở nơi gần nhất còn mở được và nói rõ. Cách gọi: `cai-dat/GOI-TU-APP-KHAC.md`.
+- Không có Explorer thì tiến trình chạy nền (`--canh`) tự nghỉ; Explorer trở lại thì làm tiếp.
+- Không có Explorer mà Windows chặn một file tải từ mạng không hiện hộp nào: QCfile nói rõ và chỉ cách tự bỏ chặn đúng file đó. QCfile không tự bỏ chặn.
+- Không có Explorer mà mở file ZIP: QCfile nói chưa xem được bên trong và có nút giải nén, không gọi Explorer lên.
+
+Đang bật `Thay Explorer.cmd`: mở `Tra ve Explorer.cmd`, thay `qcfile.exe`, rồi mở `Thay Explorer.cmd`.
+
 ## 1.10.0
 
 Giao diện mới, thoáng và sáng hơn, có đủ ba bản: sáng, tối, tương phản cao. Tính năng, phím tắt và menu giữ nguyên.
