@@ -1,5 +1,10 @@
 # Nhật ký thay đổi
 
+## Chưa phát hành
+
+- Tìm chữ bên trong file nhanh gần gấp đôi: app đọc hai file cùng lúc, máy có từ bốn nhân thật thì ba. Kết quả như cũ.
+- Khi tìm cả trong nội dung, file khớp tên hiện ngay, không phải chờ sau các file đang đọc.
+
 ## 1.11.0
 
 Chuẩn bị để QCfile chạy được khi Windows không còn Explorer làm giao diện. Explorer vẫn chạy thì mọi thứ như cũ.

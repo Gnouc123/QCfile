@@ -6,9 +6,16 @@ use std::{
     fs,
     os::windows::ffi::{OsStrExt, OsStringExt},
     path::Path,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError},
+    },
+    thread,
     time::{Duration, Instant},
 };
+
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 
 use super::{content, read, read_one};
 use crate::{
@@ -22,7 +29,7 @@ use crate::{
         text::{fold, matches},
         view::View,
     },
-    win::plain,
+    win::{cores, plain},
 };
 
 /// Quá số này thì dừng: danh sách dài hơn không ai xem hết.
@@ -195,6 +202,24 @@ impl Found<'_> {
     }
 }
 
+/// Đọc nội dung bằng mấy luồng, và giữ tối đa bao nhiêu file chờ đọc.
+#[derive(Clone, Copy, Debug)]
+pub struct Pace {
+    /// Tính cả luồng gọi.
+    pub readers: usize,
+    pub waiting: usize,
+}
+
+impl Pace {
+    /// Hai luồng; máy có từ bốn nhân thật thì ba.
+    fn of_this_pc() -> Self {
+        Self {
+            readers: if cores() >= 4 { 3 } else { 2 },
+            waiting: 20_000,
+        }
+    }
+}
+
 /// Tìm các mục nằm sâu hơn `folder` một cấp trở lên; mục nằm ngay trong `folder` thì danh sách đã
 /// có, chỉ cần báo mục nào có chữ trong nội dung. Thư mục ở gần được tìm trước.
 /// Tìm trong nội dung thì luồng gọi phải bật COM. `skip` là các mục đã hiện, không gửi lại.
@@ -205,72 +230,254 @@ pub fn search(
     stop: &AtomicBool,
     send: &mut dyn FnMut(Part),
 ) {
-    let query = fold(&view.filter);
+    search_at(folder, view, skip, stop, send, Pace::of_this_pc());
+}
+
+/// Như `search`, với số luồng chọn sẵn. Luồng gọi đi hết các thư mục trước để mục khớp tên hiện ngay,
+/// rồi cùng các luồng phụ đọc nội dung. Chỉ trả về khi mọi luồng đã dừng.
+pub fn search_at(
+    folder: &Path,
+    view: &View,
+    skip: &HashSet<OsString>,
+    stop: &AtomicBool,
+    send: &mut dyn FnMut(Part),
+    pace: Pace,
+) {
     let reads_text = view.find.content && view.has_words();
-    let mut part = Part::default();
-    let mut total = 0;
-    let mut sent = Instant::now();
-    let mut waiting = VecDeque::from([OsString::new()]);
-    while let Some(inside) = waiting.pop_front() {
-        let is_top = inside.is_empty();
-        let entries = match read(&folder.join(&inside)) {
-            Ok(entries) => entries,
-            Err(_) => {
-                part.unread += 1;
-                continue;
-            }
-        };
-        for entry in entries {
-            if stop.load(Ordering::Relaxed) {
-                return;
-            }
-            if sent.elapsed() > PAUSE {
-                sent = Instant::now();
-                send(part.cut());
-            }
-            if !entry.is_shown(view.show_hidden) {
-                continue;
-            }
-            part.seen += 1;
-            let mut entry = if is_top { entry } else { entry.within(&inside) };
-            if entry.is_dir() && !entry.is_link() {
-                waiting.push_back(entry.name.clone());
-            }
-            if !view.find.fits(&entry, &view.days) {
-                continue;
-            }
-            if !matches(&entry.key, &query) {
-                if !reads_text {
-                    continue;
-                }
-                match content::contains(&folder.join(&entry.name), &entry, &query) {
-                    Some(true) => entry.has_text = true,
-                    Some(false) => continue,
-                    None => {
-                        part.unopened += 1;
-                        continue;
-                    }
-                }
-            }
-            if is_top {
-                if entry.has_text {
-                    part.inside.push(entry.name);
-                }
-                continue;
-            }
-            if !skip.contains(&entry.name) {
-                part.entries.push(entry);
-            }
-            total += 1;
-            if total == LIMIT {
-                part.is_cut = true;
-                waiting.clear();
+    let (readers, waiting) = if reads_text {
+        (pace.readers, pace.waiting)
+    } else {
+        (1, 1)
+    };
+    let (give, take) = mpsc::sync_channel(waiting.max(1));
+    let (tell, told) = mpsc::channel();
+    let queue = Queue {
+        folder,
+        query: fold(&view.filter),
+        take: Mutex::new(take),
+        stop,
+        is_enough: AtomicBool::new(false),
+    };
+    let mut hunt = Hunt {
+        view,
+        skip,
+        queue: &queue,
+        told,
+        send,
+        part: Part::default(),
+        total: 0,
+        sent: Instant::now(),
+    };
+    let is_done = thread::scope(|scope| {
+        for _ in 1..readers {
+            let (queue, tell) = (&queue, tell.clone());
+            // Không tạo được luồng thì các luồng còn lại đọc hết.
+            let _ = thread::Builder::new()
+                .name("doc-noi-dung".into())
+                .spawn_scoped(scope, move || queue.read_all(&tell));
+        }
+        drop(tell);
+        let result = hunt.run(give, reads_text);
+        queue.is_enough.store(true, Ordering::Relaxed);
+        result != Err(End::Stopped)
+    });
+    if is_done {
+        hunt.part.is_last = true;
+        (hunt.send)(hunt.part);
+    }
+}
+
+/// Vì sao thôi tìm giữa chừng.
+#[derive(Debug, PartialEq, Eq)]
+enum End {
+    Stopped,
+    /// Đã đủ `LIMIT` kết quả.
+    Full,
+}
+
+/// File chờ xem nội dung, và nó có nằm ngay trong thư mục đang xem không.
+type Job = (Entry, bool);
+/// File đã xem, kèm câu trả lời của `content::contains`.
+type Answer = (Job, Option<bool>);
+
+/// Các file chờ đọc, dùng chung cho mọi luồng.
+struct Queue<'a> {
+    folder: &'a Path,
+    query: String,
+    take: Mutex<Receiver<Job>>,
+    stop: &'a AtomicBool,
+    is_enough: AtomicBool,
+}
+
+impl Queue<'_> {
+    fn is_over(&self) -> bool {
+        self.stop.load(Ordering::Relaxed) || self.is_enough.load(Ordering::Relaxed)
+    }
+
+    /// File kế tiếp; chờ nếu chưa có. `None` là hết, hoặc phải dừng.
+    fn next(&self) -> Option<Job> {
+        let job = self.take.lock().ok()?.recv().ok()?;
+        (!self.is_over()).then_some(job)
+    }
+
+    /// Như `next` nhưng không chờ.
+    fn try_next(&self) -> Option<Job> {
+        self.take.try_lock().ok()?.try_recv().ok()
+    }
+
+    fn read(&self, job: Job) -> Answer {
+        let path = self.folder.join(&job.0.name);
+        let has_text = content::contains(&path, &job.0, &self.query);
+        (job, has_text)
+    }
+
+    /// Việc của một luồng phụ.
+    fn read_all(&self, tell: &Sender<Answer>) {
+        // SAFETY: bật COM cho luồng này để lấy chữ trong PDF, tắt lại khi xong.
+        let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+        while let Some(job) = self.next() {
+            if tell.send(self.read(job)).is_err() {
                 break;
             }
         }
+        if com {
+            // SAFETY: đi cặp với lần bật thành công.
+            unsafe { CoUninitialize() };
+        }
     }
-    part.is_last = true;
-    send(part);
+}
+
+/// Việc của luồng gọi: đi thư mục, gom kết quả, gửi đều đều.
+struct Hunt<'a> {
+    view: &'a View,
+    skip: &'a HashSet<OsString>,
+    queue: &'a Queue<'a>,
+    told: Receiver<Answer>,
+    send: &'a mut dyn FnMut(Part),
+    part: Part,
+    total: usize,
+    sent: Instant,
+}
+
+impl Hunt<'_> {
+    /// `give` bị bỏ khi hàm này xong, nên các luồng phụ không chờ mãi.
+    fn run(&mut self, give: SyncSender<Job>, reads_text: bool) -> Result<(), End> {
+        self.walk(&give, reads_text)?;
+        drop(give);
+        if !reads_text {
+            return Ok(());
+        }
+        self.send_now();
+        while let Some(job) = self.queue.next() {
+            self.look(self.queue.read(job))?;
+            self.check()?;
+        }
+        // Các luồng phụ còn đọc nốt file cuối của mình.
+        loop {
+            self.check()?;
+            match self.told.recv_timeout(PAUSE) {
+                Ok(answer) => self.look(answer)?,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            }
+        }
+    }
+
+    fn walk(&mut self, give: &SyncSender<Job>, reads_text: bool) -> Result<(), End> {
+        let mut waiting = VecDeque::from([OsString::new()]);
+        while let Some(inside) = waiting.pop_front() {
+            let is_top = inside.is_empty();
+            let Ok(entries) = read(&self.queue.folder.join(&inside)) else {
+                self.part.unread += 1;
+                continue;
+            };
+            for entry in entries {
+                self.check()?;
+                if !entry.is_shown(self.view.show_hidden) {
+                    continue;
+                }
+                let entry = if is_top { entry } else { entry.within(&inside) };
+                if entry.is_dir() && !entry.is_link() {
+                    waiting.push_back(entry.name.clone());
+                }
+                let fits = self.view.find.fits(&entry, &self.view.days);
+                if fits && matches(&entry.key, &self.queue.query) {
+                    self.part.seen += 1;
+                    self.keep((entry, is_top))?;
+                } else if fits && reads_text && content::may_have_text(&entry) {
+                    self.hand_over(give, (entry, is_top))?;
+                } else {
+                    self.part.seen += 1;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Đưa file vào hàng chờ. Hàng đầy thì tự đọc bớt.
+    fn hand_over(&mut self, give: &SyncSender<Job>, mut job: Job) -> Result<(), End> {
+        while let Err(TrySendError::Full(back)) = give.try_send(job) {
+            job = back;
+            self.check()?;
+            match self.queue.try_next() {
+                Some(next) => self.look(self.queue.read(next))?,
+                None => thread::yield_now(),
+            }
+        }
+        Ok(())
+    }
+
+    /// Dừng nếu được bảo dừng; nhận câu trả lời của các luồng phụ; tới lúc thì gửi.
+    fn check(&mut self) -> Result<(), End> {
+        if self.queue.stop.load(Ordering::Relaxed) {
+            return Err(End::Stopped);
+        }
+        while let Ok(answer) = self.told.try_recv() {
+            self.look(answer)?;
+        }
+        if self.sent.elapsed() > PAUSE {
+            self.send_now();
+        }
+        Ok(())
+    }
+
+    fn send_now(&mut self) {
+        self.sent = Instant::now();
+        (self.send)(self.part.cut());
+    }
+
+    fn look(&mut self, ((mut entry, is_top), has_text): Answer) -> Result<(), End> {
+        self.part.seen += 1;
+        match has_text {
+            Some(true) => {
+                entry.has_text = true;
+                self.keep((entry, is_top))
+            }
+            Some(false) => Ok(()),
+            None => {
+                self.part.unopened += 1;
+                Ok(())
+            }
+        }
+    }
+
+    fn keep(&mut self, (entry, is_top): Job) -> Result<(), End> {
+        if is_top {
+            if entry.has_text {
+                self.part.inside.push(entry.name);
+            }
+            return Ok(());
+        }
+        if !self.skip.contains(&entry.name) {
+            self.part.entries.push(entry);
+        }
+        self.total += 1;
+        if self.total == LIMIT {
+            self.part.is_cut = true;
+            return Err(End::Full);
+        }
+        Ok(())
+    }
 }
 
 impl Part {

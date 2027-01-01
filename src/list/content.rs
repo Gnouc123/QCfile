@@ -52,10 +52,14 @@ fn is_hopeless(entry: &Entry) -> bool {
         || NEVER.contains(&&*entry.extension())
 }
 
+/// Có đáng mở ra để tìm chữ không. Không đụng tới file còn trên đám mây, vì mở ra là Windows tải về.
+pub fn may_have_text(entry: &Entry) -> bool {
+    !(entry.is_dir() || entry.is_cloud() || entry.size == 0 || is_hopeless(entry))
+}
+
 /// Nội dung có đủ các từ trong `query` (đã bỏ dấu) không. `None` là không đọc được.
-/// Không đụng tới file còn trên đám mây, vì mở ra là Windows tải về.
 pub fn contains(path: &Path, entry: &Entry, query: &str) -> Option<bool> {
-    if entry.is_dir() || entry.is_cloud() || entry.size == 0 || is_hopeless(entry) {
+    if !may_have_text(entry) {
         return Some(false);
     }
     match text(path, &entry.extension(), LARGEST) {
