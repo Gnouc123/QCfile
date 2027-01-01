@@ -28,7 +28,8 @@ $failed = @()
 function Check([string]$What, [bool]$Ok, $Seen = "") { if ($Ok) { "ĐẠT | $What" | Out-Host } else { "LỖI | ${What}: $Seen" | Out-Host; $script:failed += $What } }
 function Until([scriptblock]$Test, [int]$Seconds = 15) { $end = (Get-Date).AddSeconds($Seconds); while (-not (& $Test)) { if ((Get-Date) -gt $end) { return $false }; Start-Sleep -Milliseconds 100 }; $true }
 # Không dùng -Wait: nó chờ cả phần canh do lệnh cài mở ra.
-function Run([string]$File, [string[]]$Arguments) { $p = Start-Process $File -ArgumentList $Arguments -PassThru; $null = $p.Handle; if (-not $p.WaitForExit(60000)) { throw "$Arguments quá 1 phút" }; $p.ExitCode }
+# UseShellExecute = $false: file có dấu tải từ mạng mà mở qua vỏ Windows thì hiện hộp hỏi, không ai bấm.
+function Run([string]$File, [string[]]$Arguments) { $info = [Diagnostics.ProcessStartInfo]::new($File, ($Arguments -join " ")); $info.UseShellExecute = $false; $p = [Diagnostics.Process]::Start($info); if (-not $p.WaitForExit(60000)) { throw "$Arguments quá 1 phút" }; $p.ExitCode }
 function Main { [Cd]::FindWindow("QCfileWindow", [NullString]::Value) }
 function Procs([string]$Like) { @(Get-Process qcfile* -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like $Like }) }
 function Watchers { Procs "*--canh*" }

@@ -18,7 +18,9 @@ use windows::{
             },
         },
         UI::{
-            Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+            Shell::{
+                SEE_MASK_NOCLOSEPROCESS, SEE_MASK_NOZONECHECKS, SHELLEXECUTEINFOW, ShellExecuteExW,
+            },
             WindowsAndMessaging::{
                 FindWindowW, GetPropW, GetWindowThreadProcessId, PostMessageW, SW_HIDE, WM_CLOSE,
             },
@@ -209,7 +211,9 @@ fn as_admin(switch: &str) -> Done {
     let (file, switch) = (HSTRING::from(own.as_os_str()), HSTRING::from(switch));
     let mut call = SHELLEXECUTEINFOW {
         cbSize: mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_NOCLOSEPROCESS,
+        // File này đang chạy, tức là người dùng đã đồng ý mở: không hỏi "tải từ mạng" thêm lần nữa. Hộp
+        // hỏi quyền quản trị vẫn hiện.
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOZONECHECKS,
         lpVerb: w!("runas"),
         lpFile: PCWSTR(file.as_ptr()),
         lpParameters: PCWSTR(switch.as_ptr()),
