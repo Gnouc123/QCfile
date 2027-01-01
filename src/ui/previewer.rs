@@ -239,7 +239,7 @@ fn shown_text(text: String, is_whole: bool) -> String {
 }
 
 /// Trình duyệt đánh dấu file tải về bằng một luồng dữ liệu phụ.
-fn is_from_internet(path: &Path) -> bool {
+pub fn is_from_internet(path: &Path) -> bool {
     let mut mark = path.as_os_str().to_owned();
     mark.push(":Zone.Identifier");
     fs::read_to_string(mark)

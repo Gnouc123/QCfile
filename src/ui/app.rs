@@ -1,6 +1,7 @@
 //! Trạng thái của cửa sổ: đọc thư mục, theo dõi, dòng trạng thái, lưu cài đặt.
 
 use std::{
+    ffi::OsString,
     path::{Path, PathBuf},
     thread,
     time::Instant,
@@ -21,7 +22,7 @@ use windows::Win32::{
     },
 };
 
-use super::{App, Event, columns, controls, icons, list};
+use super::{App, Event, columns, controls, icons, list, reveal::Found};
 use crate::{
     list as folder_list,
     list::watch::Watch,
@@ -193,6 +194,7 @@ impl App {
             self.show_tabs();
             return self.load();
         }
+        let is_read = result.is_ok();
         let entries = match result {
             Ok(entries) => entries,
             Err(reason) => {
@@ -205,7 +207,19 @@ impl App {
         }
         self.follow_branches(&folder, &entries);
         self.fit_columns();
-        let names = std::mem::take(&mut self.select_next);
+        let mut names = std::mem::take(&mut self.select_next);
+        match self.find_wanted(&folder, &entries) {
+            Some(Found::Name(name)) => names = vec![name],
+            Some(Found::Problem(text)) => {
+                // Tên rỗng không có trong danh sách nào: bỏ chọn hết, để không tưởng nhầm mục đang
+                // chọn là mục được nhờ.
+                names = vec![OsString::new()];
+                if is_read {
+                    self.message = text;
+                }
+            }
+            None => {}
+        }
         list::show(self.ui, &folder, entries, &self.view(), &names);
         if self.search.again {
             self.search.select = names;

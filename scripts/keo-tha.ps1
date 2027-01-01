@@ -207,7 +207,7 @@ try {
     if (-not (Has (Join-Path $second "a4.txt") "noi dung a4")) { throw "Kéo sang app lạ làm mất bản gốc" }
     Stop-Process $other
 
-    # File Explorer thật, cả hai chiều.
+    # File Explorer thật, cả hai chiều. Gọi explorer.exe là cố ý: cần đúng app đó để kéo qua lại.
     $window = Join-Path $root "cua-so-explorer"
     New-Item $window -ItemType Directory | Out-Null
     # Explorer chỉ cho kéo khi nhấn trúng icon hoặc chữ, nên tên phải đủ dài.

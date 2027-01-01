@@ -95,6 +95,36 @@ jobs:
           name: giong-mau
           path: shots
 
+  # Tắt hẳn Explorer nên chạy riêng. Lượt hai bấm thử lại các tính năng chính trong tình trạng đó.
+  khong-explorer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        luot: [rieng, tinh-nang]
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --locked --release --target $env:TARGET
+      - name: Chọn file, phần canh, SmartScreen, ZIP khi có và không có Explorer
+        if: matrix.luot == 'rieng'
+        timeout-minutes: 6
+        env:
+          QCFILE_MAY_AO: "1"
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          ./scripts/khong-explorer.ps1
+      - name: Bấm thử các tính năng chính khi không có Explorer
+        if: matrix.luot == 'tinh-nang'
+        timeout-minutes: 12
+        env:
+          QCFILE_MAY_AO: "1"
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          ./scripts/tat-explorer.ps1
+          ./scripts/bam-thu.ps1
+          ./scripts/tinh-nang.ps1
+
   build:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -175,7 +205,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, khong-mat-file, giong-mau, build]
+    needs: [test, khong-mat-file, giong-mau, khong-explorer, build]
     runs-on: windows-latest
     permissions:
       contents: write

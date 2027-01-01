@@ -26,6 +26,7 @@ mod parts;
 mod places;
 mod preview;
 mod previewer;
+mod reveal;
 mod rows;
 mod search;
 mod shell_host;
@@ -91,6 +92,7 @@ use crate::{
     win::{known_folder, volume},
 };
 use controls::Ui;
+use open::Refusal;
 use worker::{Mailbox, Worker};
 
 const CLASS_NAME: PCWSTR = w!("QCfileWindow");
@@ -148,6 +150,8 @@ pub enum Event {
     Drives(Vec<volume::Drive>),
     /// Lối tắt vừa mở dẫn tới thư mục này.
     Folder(PathBuf),
+    /// Không mở được file này.
+    Refused(PathBuf, Refusal),
     Progress(String),
     Done {
         report: Report,
@@ -176,6 +180,8 @@ pub struct App {
     watch: Option<(PathBuf, Watch, Option<HDEVNOTIFY>)>,
     /// Các tên cần chọn sẵn sau lần đọc tới.
     select_next: Vec<OsString>,
+    /// Mục mà app khác nhờ chọn bằng `--chon`, và thư mục đang mở để tìm nó.
+    wanted: Option<(PathBuf, PathBuf)>,
     /// Vừa tạo thư mục: mở sẵn ô đặt tên khi danh sách có nó.
     name_next: bool,
     /// Số việc đang làm hoặc đang chờ.
@@ -213,8 +219,8 @@ fn with<T>(action: impl FnOnce(&mut App) -> T) -> Option<T> {
     APP.with(|app| app.try_borrow_mut().ok()?.as_mut().map(action))
 }
 
-/// Nhờ cửa sổ đang chạy mở một thư mục (`kind` là 1, có thể không kèm gì) hoặc chọn sẵn vài mục trong
-/// cùng một thư mục (`kind` là 2). `false` là chưa có cửa sổ nào nhận.
+/// Nhờ cửa sổ đang chạy mở một thư mục (`kind` là 1, có thể không kèm gì), chọn sẵn vài mục trong
+/// cùng một thư mục (`kind` là 2), hoặc mở một thư mục rồi tìm một mục trong đó (`kind` là 3). `false` là chưa có cửa sổ nào nhận.
 fn send_to_window<'a>(kind: usize, paths: impl Iterator<Item = &'a Path>) -> bool {
     // Bài thử dùng dữ liệu riêng thì mở cửa sổ riêng.
     if env::var_os("QCFILE_DU_LIEU").is_some() {
@@ -250,7 +256,7 @@ fn send_to_window<'a>(kind: usize, paths: impl Iterator<Item = &'a Path>) -> boo
 }
 
 /// Một cửa sổ duy nhất: đã mở rồi thì đưa cửa sổ cũ lên và mở thêm tab ở đó.
-fn hand_over(path: Option<&Path>) -> bool {
+fn hand_over(kind: usize, paths: &[&Path]) -> bool {
     if env::var_os("QCFILE_DU_LIEU").is_some() {
         return false;
     }
@@ -267,7 +273,7 @@ fn hand_over(path: Option<&Path>) -> bool {
             if is_first {
                 return false;
             }
-            if send_to_window(1, path.into_iter()) {
+            if send_to_window(kind, paths.iter().copied()) {
                 return true;
             }
             let _ = CloseHandle(mutex);
@@ -277,13 +283,17 @@ fn hand_over(path: Option<&Path>) -> bool {
     false
 }
 
-/// Thư mục hoặc nơi như This PC ghi trên dòng lệnh.
-fn asked_path(text: &OsStr) -> Option<PathBuf> {
-    // `"C:\"` trên dòng lệnh thành `C:"`: dấu \ cuối bị hiểu là để giữ dấu ngoặc kép.
-    let path = match text.to_str().and_then(|text| text.strip_suffix('"')) {
+/// `"C:\"` trên dòng lệnh thành `C:"`: dấu \ cuối bị hiểu là để giữ dấu ngoặc kép.
+fn typed_path(text: &OsStr) -> PathBuf {
+    match text.to_str().and_then(|text| text.strip_suffix('"')) {
         Some(text) => PathBuf::from(format!("{text}\\")),
         None => PathBuf::from(text),
-    };
+    }
+}
+
+/// Thư mục hoặc nơi như This PC ghi trên dòng lệnh.
+fn asked_path(text: &OsStr) -> Option<PathBuf> {
+    let path = typed_path(text);
     match place::named(&path.to_string_lossy()) {
         Some(place) => Some(place),
         None => path.is_dir().then_some(path),
@@ -315,10 +325,19 @@ pub fn run() -> Result<()> {
         }
         _ => {}
     }
-    let asked = env::args_os().nth(1).and_then(|text| asked_path(&text));
-    if hand_over(asked.as_deref()) {
+    let first = env::args_os().nth(1);
+    let (asked, wanted) = if first.as_deref() == Some(OsStr::new(reveal::SWITCH)) {
+        catcher::come_forward();
+        let found = env::args_os().nth(2).and_then(|text| reveal::read(&text));
+        found.map_or((None, None), |found| (Some(found.folder), found.item))
+    } else {
+        (first.and_then(|text| asked_path(&text)), None)
+    };
+    let paths: Vec<&Path> = asked.iter().chain(&wanted).map(PathBuf::as_path).collect();
+    if hand_over(if wanted.is_some() { 3 } else { 1 }, &paths) {
         return Ok(());
     }
+    let wanted = asked.clone().zip(wanted);
     // SAFETY: bật COM kiểu STA và kéo thả cho luồng giao diện; giữ tới khi app thoát.
     let _ = unsafe { OleInitialize(None) };
     let mut settings = match own::settings_file().map(fs::read_to_string) {
@@ -328,8 +347,14 @@ pub fn run() -> Result<()> {
         _ => Settings::default(),
     };
     if let Some(path) = asked {
-        settings.active = settings.tabs.len();
-        settings.tabs.push(path);
+        let known = settings
+            .tabs
+            .iter()
+            .position(|tab| wanted.is_some() && place::is_same(tab, &path));
+        settings.active = known.unwrap_or(settings.tabs.len());
+        if known.is_none() {
+            settings.tabs.push(path);
+        }
     }
     if settings.tabs.is_empty() {
         settings.tabs.push(home());
@@ -358,6 +383,7 @@ pub fn run() -> Result<()> {
             run: 0,
             watch: None,
             select_next: Vec::new(),
+            wanted,
             name_next: false,
             busy: 0,
             submitted: 0,
@@ -515,6 +541,11 @@ fn drain() {
             }
             Event::Folder(path) => {
                 with(|app| app.go(path));
+            }
+            Event::Refused(path, why) => {
+                if let Some(ui) = with(|app| app.ui) {
+                    opening::explain(ui, path, why);
+                }
             }
             Event::Progress(text) => {
                 with(|app| app.say(text));
@@ -720,7 +751,7 @@ extern "system" fn window_proc(
             }
             WM_COPYDATA => {
                 let data = &*(lparam.0 as *const COPYDATASTRUCT);
-                if matches!(data.dwData, 1 | 2) {
+                if matches!(data.dwData, 1..=3) {
                     // Đang mở lên hoặc đang bận: trả 0 để bên gửi thử lại, không làm mất yêu cầu.
                     if with(|_| ()).is_none() {
                         return LRESULT(0);
@@ -746,6 +777,8 @@ extern "system" fn window_proc(
                     let _ = SetForegroundWindow(window);
                     if data.dwData == 2 {
                         with(|app| app.show_items(&paths));
+                    } else if let (3, [folder, item]) = (data.dwData, &paths[..]) {
+                        with(|app| app.show_wanted(folder.clone(), item.clone()));
                     } else if let Some(path) = paths
                         .into_iter()
                         .find(|path| path.is_absolute() || place::is_virtual(path))

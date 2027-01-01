@@ -78,6 +78,7 @@ function Apps { , @(Get-Process qcfile -ErrorAction SilentlyContinue | Where-Obj
 function Shown { -not ((New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.FullName -like "*explorer.exe" -and -not [Te]::IsClear([IntPtr]$_.HWND) }) }
 function Verb([string]$Name) { (New-Object -ComObject Shell.Application).NameSpace(0).ParseName($Name).InvokeVerb() }
 
+# Mọi lời gọi explorer.exe trong file này là cố ý: đóng vai app khác gọi nó, để thử phần canh.
 # explorer.exe phải đang chạy như trên máy thật.
 if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 5 }
 # Cửa sổ còn lại của bài thử kéo thả.

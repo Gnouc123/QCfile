@@ -27,6 +27,7 @@ use windows::{
             IShellItem, KF_FLAG_DONT_VERIFY, SHCreateItemFromParsingName, SHGetKnownFolderPath,
             SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_FILESYSPATH,
         },
+        UI::WindowsAndMessaging::GetShellWindow,
     },
     core::{GUID, HRESULT, HSTRING, PWSTR, Result},
 };
@@ -98,6 +99,12 @@ pub fn item_path(item: &IShellItem) -> PathBuf {
             .or_else(|_| item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING))
     };
     name.map_or(PathBuf::new(), |name| PathBuf::from(take(name)))
+}
+
+/// Explorer có đang làm giao diện của Windows (taskbar, màn hình nền) không.
+pub fn has_shell() -> bool {
+    // SAFETY: hàm không có điều kiện gì.
+    !unsafe { GetShellWindow() }.is_invalid()
 }
 
 /// Câu lệnh đã gọi một tiến trình đang chạy.

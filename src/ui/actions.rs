@@ -172,12 +172,8 @@ pub fn run(command: Command) {
             }
         }
         Command::Unzip => {
-            if let [target] = &targets(ui)[..]
-                && can_edit(ui)
-            {
-                // Kết quả tìm có thể nằm ở thư mục con: giải nén ngay cạnh file.
-                let folder = target.path.parent().unwrap_or(&target.path).to_owned();
-                with(|app| app.submit(Job::Unzip(target.path.clone(), folder), 0));
+            if let [target] = &targets(ui)[..] {
+                unzip(ui, target.path.clone());
             }
         }
         Command::CopyPath => copy_path(ui),
@@ -231,6 +227,14 @@ pub fn run(command: Command) {
             "Quản lý file nhẹ, chạy cạnh File Explorer. App không kết nối mạng và không gửi gì đi \
              đâu.\n\nCài đặt và nhật ký nằm trong %LOCALAPPDATA%\\QCfile.",
         ),
+    }
+}
+
+pub fn unzip(ui: Ui, path: PathBuf) {
+    if can_edit(ui) {
+        // Kết quả tìm có thể nằm ở thư mục con: giải nén ngay cạnh file.
+        let folder = path.parent().unwrap_or(&path).to_owned();
+        with(|app| app.submit(Job::Unzip(path, folder), 0));
     }
 }
 
