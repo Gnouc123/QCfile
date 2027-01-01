@@ -8,7 +8,8 @@ use std::{
     env, fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    process,
+    process, thread,
+    time::{Duration, Instant},
 };
 
 use windows::{
@@ -35,6 +36,7 @@ use crate::{
 const EXE: &str = "qcfile.exe";
 /// Bản cũ đang chạy, được đổi tên để nhường chỗ.
 const ASIDE: &str = "qcfile-cu-";
+const HELD: Duration = Duration::from_secs(5);
 
 pub fn folder() -> Option<PathBuf> {
     Some(known_folder(&FOLDERID_ProgramFiles)?.join(NAME))
@@ -242,13 +244,39 @@ pub fn put(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(&fresh, to)
 }
 
-/// Bỏ các bản cũ còn sót, vì lúc trước còn đang chạy.
+/// Các bản cũ còn sót, vì lúc trước còn đang chạy.
+fn leftovers(folder: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .filter(|entry| {
+            let name = entry.file_name();
+            name.to_str().is_some_and(|name| name.starts_with(ASIDE))
+        })
+        .map(|entry| entry.path())
+        .collect()
+}
+
+/// Bỏ các bản cũ còn sót, không được thì thôi.
 fn clean(folder: &Path) {
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let name = entry.file_name();
-        if name.to_str().is_some_and(|name| name.starts_with(ASIDE)) {
-            let _ = fs::remove_file(entry.path());
+    for path in leftovers(folder) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Bỏ hết bản cũ trước khi gỡ. Vừa thoát xong, file còn bị Windows giữ thêm một lúc, nên thử lại; quá
+/// lâu thì để Windows xóa ở lần khởi động tới.
+fn clean_all(folder: &Path) {
+    let start = Instant::now();
+    loop {
+        clean(folder);
+        let left = leftovers(folder);
+        if left.is_empty() {
+            return;
         }
+        if start.elapsed() > HELD {
+            return left.iter().for_each(|path| discard(path));
+        }
+        thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -280,7 +308,7 @@ pub fn remove_self() -> Done {
             fs::rename(&exe, &aside)?;
             discard(&aside);
         }
-        clean(&folder);
+        clean_all(&folder);
         for name in ["Thay Explorer.cmd", "Tra ve Explorer.cmd"] {
             let _ = fs::remove_file(folder.join(name));
         }
