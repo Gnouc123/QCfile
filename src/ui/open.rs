@@ -21,7 +21,7 @@ use windows::{
         System::StationsAndDesktops::{
             CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, OpenInputDesktop,
         },
-        System::Threading::GetCurrentThreadId,
+        System::Threading::{GetCurrentProcessId, GetCurrentThreadId},
         UI::{
             Shell::{
                 ASSOCF_NONE, ASSOCSTR_EXECUTABLE, AssocQueryStringW, IShellLinkW, OAIF_EXEC,
@@ -29,7 +29,7 @@ use windows::{
                 SHOpenWithDialog, ShellExecuteExW, ShellLink,
             },
             WindowsAndMessaging::{
-                DispatchMessageW, EnumThreadWindows, GetForegroundWindow, GetMessageW,
+                DispatchMessageW, EnumThreadWindows, EnumWindows, GetForegroundWindow, GetMessageW,
                 GetWindowThreadProcessId, IsWindowVisible, KillTimer, MSG, SW_SHOWNORMAL, SetTimer,
                 TranslateMessage, WM_TIMER,
             },
@@ -137,12 +137,14 @@ struct BoxWatch {
 impl BoxWatch {
     fn start() -> Self {
         let stop = Arc::new(AtomicBool::new(false));
-        let (flag, caller) = (stop.clone(), this_thread());
+        let flag = stop.clone();
+        // Hộp của Windows có thể nằm trên luồng khác của QCfile, nên xem cả tiến trình.
+        let before = own_windows();
         let thread = thread::Builder::new()
             .name("canh-hop-hoi".into())
             .spawn(move || {
                 while !flag.load(Ordering::Relaxed) {
-                    if count_windows(&caller) > 0 || is_asking() {
+                    if own_windows().iter().any(|new| !before.contains(new)) || is_asking() {
                         return true;
                     }
                     thread::sleep(Duration::from_millis(40));
@@ -161,6 +163,26 @@ impl BoxWatch {
             .take()
             .is_some_and(|thread| thread.join().unwrap_or(false))
     }
+}
+
+/// Các cửa sổ đang hiện của tiến trình này.
+fn own_windows() -> Vec<isize> {
+    let mut found: Vec<isize> = Vec::new();
+    // SAFETY: `found` còn sống tới hết lời gọi.
+    let _ = unsafe { EnumWindows(Some(add_own), LPARAM(&raw mut found as isize)) };
+    found
+}
+
+extern "system" fn add_own(window: HWND, found: LPARAM) -> BOOL {
+    let mut process = 0;
+    // SAFETY: `found` trỏ tới biến cục bộ của `own_windows`, còn sống trong lúc đếm.
+    unsafe {
+        GetWindowThreadProcessId(window, Some(&mut process));
+        if process == GetCurrentProcessId() && IsWindowVisible(window).as_bool() {
+            (*(found.0 as *mut Vec<isize>)).push(window.0 as isize);
+        }
+    }
+    TRUE
 }
 
 /// Hộp của UAC (màn hình riêng, app không mở được) hoặc của SmartScreen đang ở trước.

@@ -34,6 +34,29 @@ public static class Kx {
         }
         return IntPtr.Zero;
     }
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr at, IntPtr size, uint type, uint protect);
+    [DllImport("kernel32.dll")] static extern bool VirtualFreeEx(IntPtr p, IntPtr at, IntPtr size, uint type);
+    [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr p, IntPtr at, byte[] to, IntPtr size, out IntPtr read);
+    // Chữ ở phần thứ hai của dòng trạng thái; Windows ghi chữ vào bộ nhớ của app đó.
+    public static string Message(IntPtr bar) {
+        uint pid; GetWindowThreadProcessId(bar, out pid); IntPtr p = OpenProcess(0x38, false, pid); if (p == IntPtr.Zero) return "";
+        IntPtr at = VirtualAllocEx(p, IntPtr.Zero, (IntPtr)8192, 0x3000, 4); var data = new byte[8192]; IntPtr read;
+        Send(bar, 0x40D, (IntPtr)1, at); ReadProcessMemory(p, at, data, (IntPtr)8192, out read);
+        VirtualFreeEx(p, at, IntPtr.Zero, 0x8000); CloseHandle(p);
+        return Encoding.Unicode.GetString(data).Split('\0')[0];
+    }
+    // Mọi cửa sổ có tên đang hiện, để biết Windows hỏi gì.
+    public static string Everything() {
+        var all = new StringBuilder();
+        for (IntPtr w = IntPtr.Zero; (w = FindWindowEx(IntPtr.Zero, w, null, null)) != IntPtr.Zero;) {
+            if (!IsWindowVisible(w)) continue; string t = Text(w); if (t == "") continue; uint pid; GetWindowThreadProcessId(w, out pid);
+            string name = "?"; try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { }
+            all.Append("[" + name + ": " + t + "] ");
+        }
+        return all.ToString();
+    }
     public static int Reveal(string file) {
         int code = 0;
         var t = new System.Threading.Thread(() => {
@@ -67,13 +90,13 @@ function Names([IntPtr]$Window) {
     if ($Window -eq $none) { return "" }
     try { ([Windows.Automation.AutomationElement]::FromHandle($Window).FindAll("Descendants", [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join " | " } catch { "" }
 }
-function Message { Names (Child "msctls_statusbar32") }
+function Message { [Kx]::Message((Child "msctls_statusbar32")) }
 function Tabs { [int][Kx]::Send((Child "SysTabControl32"), 0x1304, $none, $none) }
 function Watcher { @(Get-Process qcfile -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*--canh*" }) }
 function Apps { @(Get-Process qcfile -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -notlike "*--canh*" }) }
 function Box { foreach ($one in Apps) { $box = [Kx]::Box($one.Id); if ($box -ne $none) { return $box } }; $none }
 function Explorers { @(Get-Process explorer -ErrorAction SilentlyContinue).Count }
-function See { "tiêu đề '$(Title)', trạng thái '$(Message)', $(Tabs) tab, $(@(Apps).Count) app, $(Explorers) explorer.exe, hộp '$(Names (Box))'" }
+function See { "tiêu đề '$(Title)', trạng thái '$(Status)', lời báo '$(Message)', $(Tabs) tab, $(@(Apps).Count) app, $(Explorers) explorer.exe, hộp '$(Names (Box))'" }
 function Stop-App {
     if ((Main) -ne $none) { [Kx]::PostMessageW((Main), 0x10, $none, $none) | Out-Null }
     $end = (Get-Date).AddSeconds(8); while (@(Apps).Count -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 50 }
@@ -102,12 +125,12 @@ function Test-Choose {
     $tabs = Tabs
     Check "file khác cùng thư mục, dùng lại tab" { Choose (Join-Path $two "b, 2.bin") } { (Status) -like "5 mục, đang chọn 1 (20*" -and (Tabs) -eq $tabs -and (& $front) }
     Check "chữ hoa thường khác nhau" { Choose (Join-Path $one "Ảnh số 1.bin").ToUpper() } { (Title) -like "Thư mục Một*" -and (Status) -like "5 mục, đang chọn 1 (1*" -and (Tabs) -eq $tabs }
-    $short = [Kx]::Short((Join-Path $two "b, 5.bin"))
-    Check "tên ngắn $short" { Choose $short } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (50*" }
+    $short = [Kx]::Short($atRoot)
+    Check "tên ngắn $short" { Choose $short } { (Title) -like "C:*" -and (Status) -like "*đang chọn 1 (7*" }
     Check "file ở gốc ổ đĩa" { Choose $atRoot } { (Title) -like "C:*" -and (Status) -like "*đang chọn 1 (7*" }
     Check "chính thư mục" { Choose "$one\" } { (Title) -like "khong explorer*" -and (Status) -like "*đang chọn 1" }
     Check "chính ổ đĩa" { Choose "C:\" } { (Title) -like "C:*" }
-    $share = "\\localhost\C$" + (Join-Path $two "b, 3.bin").Substring(2)
+    $share = "\\localhost\$($two[0])$" + (Join-Path $two "b, 3.bin").Substring(2)
     Check "đường mạng" { Choose $share } { (Title) -like "hai, có dấu phẩy*" -and (Status) -like "5 mục, đang chọn 1 (30*" -and (& $front) } 20
     Check "file không còn" { Choose (Join-Path $one "mất, rồi.bin") } { (Title) -like "Thư mục Một*" -and (Message) -like "*Không thấy*mất, rồi.bin*" -and (Status) -eq "5 mục" }
     Check "cả thư mục không còn" { Choose (Join-Path $two "x\y\z.bin") } { (Title) -like "hai, có dấu phẩy*" -and (Message) -like "*Không thấy*z.bin*" -and (Status) -eq "5 mục" }
@@ -141,13 +164,20 @@ reg add $server /ve /d mscoree.dll /f | Out-Null
 foreach ($pair in @("Assembly", "huy, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"), @("Class", "Cancel"), @("RuntimeVersion", "v4.0.30319"), @("ThreadingModel", "Both"), @("CodeBase", ([Uri]$library).AbsoluteUri)) { reg add $server /v $pair[0] /d $pair[1] /f | Out-Null }
 reg add "HKCU\Software\Classes\.qcthu" /ve /d qcthu /f | Out-Null
 reg add "HKCU\Software\Classes\qcthu\shell\open\command" /v DelegateExecute /d $id /f | Out-Null
+# Loại file này không bị hỏi khi có dấu tải từ mạng, để chỉ còn lỗi "đã hủy".
+$low = "HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Associations"
+reg add $low /v LowRiskFileTypes /d ".qcthu" /f | Out-Null
+# App thật, chưa có chữ ký: chạy được thì để lại một file.
+$ran = Join-Path $root "da-chay.txt"; $tool = Join-Path $root "thu.exe"
+Set-Content (Join-Path $root "thu.cs") "public static class P { public static void Main() { System.IO.File.WriteAllText(@""$ran"", """"); } }" -Encoding utf8
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:$tool" (Join-Path $root "thu.cs") | Out-Host
 $clean = Join-Path $one "sạch.qcthu"; $marked = Join-Path $two "tải về.qcthu"; $program = Join-Path $two "tải về.exe"
 
 try {
     $script:where = "có Explorer"
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 5 }
     Test-Choose
-    "x" | Set-Content $clean; "x" | Set-Content $marked; Copy-Item $exe1 $program
+    "x" | Set-Content $clean; "x" | Set-Content $marked; Copy-Item $tool $program
     foreach ($file in $marked, $program) { Set-Content $file -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3" }
     Check "Windows báo hủy thì im như trước" { Open-File $marked; Start-Sleep -Seconds 2 } { (Box) -eq $none -and (Message) -notlike "*hủy*" } 4
     & (Join-Path $app "Thay Explorer.cmd") /im
@@ -162,7 +192,7 @@ try {
     Check "phần canh còn chạy và nghỉ: $((& $cpu) - $before) ms CPU trong 5 giây" { } { -not $watcher[0].HasExited -and ((& $cpu) - $before) -lt 50 -and (Explorers) -eq 0 } 1
     Remove-Item $clean, $marked, $program
     Test-Choose
-    "x" | Set-Content $clean; "x" | Set-Content $marked; Copy-Item $exe1 $program
+    "x" | Set-Content $clean; "x" | Set-Content $marked; Copy-Item $tool $program
     foreach ($file in $marked, $program) { Set-Content $file -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3" }
     Check "chưa lần nào gọi explorer.exe" { } { (Explorers) -eq 0 } 1
 
@@ -174,16 +204,22 @@ try {
     Check "Thuộc tính mở được" { Choose $marked; Start-Sleep -Seconds 1; [Kx]::SetForegroundWindow((Main)) | Out-Null; [Kx]::keybd_event(18, 0, 0, $none); [Kx]::keybd_event(13, 0, 0, $none); [Kx]::keybd_event(13, 0, 2, $none); [Kx]::keybd_event(18, 0, 2, $none) } { (Box) -ne $none }
     Close-Box
     # File exe thật có dấu tải từ mạng: máy ảo hiện gì thì ghi lại, rồi bấm hủy.
-    $others = @(Get-Process qcfile).Count
-    Open-File $program; Start-Sleep -Seconds 4
-    "ĐO | exe tải từ mạng: $(See); đứng trước '$([Kx]::Text([Kx]::GetForegroundWindow()))'; smartscreen: $(@(Get-Process smartscreen -ErrorAction SilentlyContinue).Count)" | Out-Host
-    Close-Box; Start-Sleep -Seconds 1
-    "ĐO | sau khi hủy: $(See)" | Out-Host
-    Close-Box; Stop-App
+    $policy = "HKLM\SOFTWARE\Policies\Microsoft\Windows\System"
+    foreach ($level in "mặc định", "Warn", "Block") {
+        if ($level -ne "mặc định") { reg add $policy /v EnableSmartScreen /t REG_DWORD /d 1 /f | Out-Null; reg add $policy /v ShellSmartScreenLevel /d $level /f | Out-Null }
+        Open-File $program; Start-Sleep -Seconds 4
+        "ĐO | exe tải từ mạng, SmartScreen $($level): đã chạy $(Test-Path $ran), $(See), cửa sổ: $([Kx]::Everything())" | Out-Host
+        $seen = (Box) -ne $none -and (Names (Box)) -notlike "*có thể SmartScreen*"
+        Close-Box; Start-Sleep -Milliseconds 600
+        if ($seen) { Check "SmartScreen $($level): đã thấy hộp của Windows rồi bấm hủy thì không báo thêm" { } { (Box) -eq $none } 1 }
+        Close-Box; Remove-Item $ran -ErrorAction SilentlyContinue
+    }
+    Stop-App
     Check "mở thư mục qua registry" { Start-Process $two } { (Title) -like "hai, có dấu phẩy*" -and (Explorers) -eq 0 }
     Check "mở This PC qua registry" { Start-Process "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}" } { (Title) -like "This PC*" }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $result = [Kx]::Reveal((Join-Path $one "Ảnh số 2.bin")); $took = $clock.ElapsedMilliseconds; Start-Sleep -Seconds 1
+    if ($result -ne 0 -or $took -gt 3000) { "CHƯA | app khác gọi SHOpenFolderAndSelectItems thì chậm hoặc không chọn được" | Out-Host }
     "ĐO | SHOpenFolderAndSelectItems của app khác: mã $result, $took ms, $(See)" | Out-Host
     Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 1
 
