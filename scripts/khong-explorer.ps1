@@ -47,6 +47,18 @@ public static class Kx {
         VirtualFreeEx(p, at, IntPtr.Zero, 0x8000); CloseHandle(p);
         return Encoding.Unicode.GetString(data).Split('\0')[0];
     }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct Info { public int size; public uint mask; public IntPtr owner; public string verb, file, args, folder; public int show; public IntPtr app, ids; public string cls; public IntPtr key; public uint hot; public IntPtr icon, process; }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ShellExecuteExW(ref Info info);
+    // Windows trả lời gì khi mở file này, hỏi từ ngoài QCfile.
+    public static string Ask(string file) {
+        string answer = "chưa trả lời sau 15 giây"; var clock = System.Diagnostics.Stopwatch.StartNew();
+        var t = new System.Threading.Thread(() => {
+            var info = new Info { file = file, mask = 0x100, show = 1 }; info.size = Marshal.SizeOf(typeof(Info));
+            bool ok = ShellExecuteExW(ref info); int code = Marshal.GetLastWin32Error(); answer = ok + ", mã " + code + ", " + clock.ElapsedMilliseconds + " ms";
+        });
+        t.IsBackground = true; t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); t.Join(15000); return answer;
+    }
     // Mọi cửa sổ có tên đang hiện, để biết Windows hỏi gì.
     public static string Everything() {
         var all = new StringBuilder();
@@ -96,7 +108,7 @@ function Watcher { @(Get-Process qcfile -ErrorAction SilentlyContinue | Where-Ob
 function Apps { @(Get-Process qcfile -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -notlike "*--canh*" }) }
 function Box { foreach ($one in Apps) { $box = [Kx]::Box($one.Id); if ($box -ne $none) { return $box } }; $none }
 function Explorers { @(Get-Process explorer -ErrorAction SilentlyContinue).Count }
-function See { "tiêu đề '$(Title)', trạng thái '$(Status)', lời báo '$(Message)', $(Tabs) tab, $(@(Apps).Count) app, $(Explorers) explorer.exe, hộp '$(Names (Box))'" }
+function See { "tiêu đề '$(Title)', trạng thái '$(Status)', lời báo '$(Message)', $(Tabs) tab, $(@(Apps).Count) app, $(Explorers) explorer.exe, hộp '$((Names (Box)) -replace "\s+", " ")'" }
 function Stop-App {
     if ((Main) -ne $none) { [Kx]::PostMessageW((Main), 0x10, $none, $none) | Out-Null }
     $end = (Get-Date).AddSeconds(8); while (@(Apps).Count -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 50 }
@@ -115,7 +127,7 @@ function Choose([string]$Path) { Start-Process $exe1 "--chon `"$Path`"" }
 function Enter-Key { [Kx]::SetForegroundWindow((Main)) | Out-Null; Start-Sleep -Milliseconds 200; [Kx]::keybd_event(13, 0, 0, $none); [Kx]::keybd_event(13, 0, 2, $none) }
 # Chọn sẵn rồi bấm Enter.
 function Open-File([string]$Path) { Choose $Path; $end = (Get-Date).AddSeconds(8); while ((Status) -notlike "*đang chọn 1*" -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 50 }; Start-Sleep -Milliseconds 300; Enter-Key }
-function Close-Box { $box = Box; if ($box -ne $none) { [Kx]::PostMessageW($box, 0x10, $none, $none) | Out-Null; Start-Sleep -Milliseconds 400 } }
+function Close-Box { foreach ($n in 1..4) { $box = Box; if ($box -eq $none) { return }; [Kx]::PostMessageW($box, 0x10, $none, $none) | Out-Null; Start-Sleep -Milliseconds 400 } }
 
 function Test-Choose {
     $front = { [Kx]::GetForegroundWindow() -eq (Main) -and @(Apps).Count -eq 1 }
@@ -163,6 +175,8 @@ $server = "HKCU\Software\Classes\CLSID\$id\InprocServer32"
 reg add $server /ve /d mscoree.dll /f | Out-Null
 foreach ($pair in @("Assembly", "huy, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"), @("Class", "Cancel"), @("RuntimeVersion", "v4.0.30319"), @("ThreadingModel", "Both"), @("CodeBase", ([Uri]$library).AbsoluteUri)) { reg add $server /v $pair[0] /d $pair[1] /f | Out-Null }
 reg add "HKCU\Software\Classes\.qcthu" /ve /d qcthu /f | Out-Null
+reg add "HKCU\Software\Classes\qcthu\shell\open\command" /ve /d "$env:windir\notepad.exe %1" /f | Out-Null
+"ĐO | bộ mở giả nạp được: $(powershell -NoProfile -Command "try { [Activator]::CreateInstance([Type]::GetTypeFromCLSID('$id')) } catch { `$_.Exception.Message }")" | Out-Host
 reg add "HKCU\Software\Classes\qcthu\shell\open\command" /v DelegateExecute /d $id /f | Out-Null
 # Loại file này không bị hỏi khi có dấu tải từ mạng, để chỉ còn lỗi "đã hủy".
 $low = "HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Associations"
@@ -207,20 +221,21 @@ try {
     $policy = "HKLM\SOFTWARE\Policies\Microsoft\Windows\System"
     foreach ($level in "mặc định", "Warn", "Block") {
         if ($level -ne "mặc định") { reg add $policy /v EnableSmartScreen /t REG_DWORD /d 1 /f | Out-Null; reg add $policy /v ShellSmartScreenLevel /d $level /f | Out-Null }
-        Open-File $program; Start-Sleep -Seconds 4
+        Close-Box; Open-File $program; Start-Sleep -Seconds 5
         "ĐO | exe tải từ mạng, SmartScreen $($level): đã chạy $(Test-Path $ran), $(See), cửa sổ: $([Kx]::Everything())" | Out-Host
+        Get-CimInstance Win32_Process -Filter "Name='smartscreen.exe' or Name='consent.exe'" | ForEach-Object { "   đang chạy: $($_.CommandLine)" | Out-Host }
         $seen = (Box) -ne $none -and (Names (Box)) -notlike "*có thể SmartScreen*"
         Close-Box; Start-Sleep -Milliseconds 600
         if ($seen) { Check "SmartScreen $($level): đã thấy hộp của Windows rồi bấm hủy thì không báo thêm" { } { (Box) -eq $none } 1 }
         Close-Box; Remove-Item $ran -ErrorAction SilentlyContinue
+        "ĐO | hỏi từ ngoài QCfile: $([Kx]::Ask($program)), đã chạy $(Test-Path $ran), cửa sổ: $([Kx]::Everything())" | Out-Host
+        Remove-Item $ran -ErrorAction SilentlyContinue
     }
     Stop-App
     Check "mở thư mục qua registry" { Start-Process $two } { (Title) -like "hai, có dấu phẩy*" -and (Explorers) -eq 0 }
     Check "mở This PC qua registry" { Start-Process "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}" } { (Title) -like "This PC*" }
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $result = [Kx]::Reveal((Join-Path $one "Ảnh số 2.bin")); $took = $clock.ElapsedMilliseconds; Start-Sleep -Seconds 1
-    if ($result -ne 0 -or $took -gt 3000) { "CHƯA | app khác gọi SHOpenFolderAndSelectItems thì chậm hoặc không chọn được" | Out-Host }
-    "ĐO | SHOpenFolderAndSelectItems của app khác: mã $result, $took ms, $(See)" | Out-Host
+    Check "nút Hiện trong thư mục của app khác" { $script:result = [Kx]::Reveal((Join-Path $one "Ảnh số 2.bin")); $script:took = $clock.ElapsedMilliseconds } { $script:result -eq 0 -and $script:took -lt 5000 -and (Title) -like "Thư mục Một*" -and (Status) -like "*đang chọn 1 (2*" -and (Explorers) -eq 0 }
     Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 1
 
     # Ai đó gọi explorer.exe lúc nó không làm giao diện: phần canh để yên.
