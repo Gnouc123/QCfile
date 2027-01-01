@@ -137,7 +137,7 @@ jobs:
           $actual = (Get-Item "target/$env:TARGET/release/qcfile.exe").VersionInfo.FileVersion
           if ($actual -ne $expected) { throw "Lệch phiên bản: $actual, $expected" }
           if ($env:GITHUB_REF -like "refs/tags/*" -and $env:GITHUB_REF -ne "refs/tags/v$expected") { throw "Tag lệch phiên bản" }
-      - name: Đo tìm trong nội dung với bản đã tối ưu (chỉ trên máy ảo này)
+      - name: Đo tìm trong nội dung và sắp xếp với bản đã tối ưu (chỉ trên máy ảo này)
         timeout-minutes: 8
         env:
           QCFILE_MAY_AO: "1"
@@ -145,7 +145,7 @@ jobs:
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $env:QCFILE_DU_LIEU = Join-Path $env:RUNNER_TEMP "du-lieu"
-          cargo test --locked --release --target $env:TARGET --target-dir target/do --test tim_noi_dung do_toc_do -- --ignored --test-threads=1 --nocapture
+          cargo test --locked --release --target $env:TARGET --target-dir target/do --test tim_noi_dung --test sap_xep do_ -- --ignored --test-threads=1 --nocapture
       - name: Bấm thử như người dùng và đo tốc độ (chỉ trên máy ảo này)
         timeout-minutes: 8
         env:
