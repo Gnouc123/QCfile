@@ -1,9 +1,9 @@
 //! Danh sách được xem thế nào: lọc theo chữ và điều kiện, sắp xếp, chia nhóm.
 
-use std::cmp::Ordering;
+use std::{borrow::Cow, cmp::Ordering, collections::HashMap, hash::Hash};
 
 use super::{
-    entry::{Column, Entry, Sort},
+    entry::{Column, Entry, More, Sort},
     text::{fold, matches, natural},
 };
 
@@ -202,54 +202,117 @@ pub fn arrange(entries: &[Entry], view: &View) -> (Vec<u32>, Vec<String>) {
                 && view.find.fits(entry, &view.days)
         })
         .collect();
+    let columns = by_column(entries, &rows, view.sort.column);
+    let order = |a: &u32, b: &u32| {
+        let (a, b) = (*a as usize, *b as usize);
+        let by_rank = columns.as_ref().map(|ranks| ranks[a].cmp(&ranks[b]));
+        compare(&entries[a], &entries[b], view.sort, by_rank)
+    };
     let Some(column) = view.group else {
-        rows.sort_by(|a, b| compare(&entries[*a as usize], &entries[*b as usize], view.sort));
+        rows.sort_by(order);
         return (rows, Vec::new());
     };
-    let mut grouped: Vec<((u8, String), u32)> = rows
-        .into_iter()
-        .map(|row| (group_of(&entries[row as usize], column, &view.days), row))
-        .collect();
     let turn = view.sort.column == column && view.sort.descending;
-    grouped.sort_by(|(one, a), (two, b)| {
+    let (groups, names) = ranked(
+        entries,
+        &rows,
+        |entry| group_of(entry, column, &view.days),
         // Nhóm "không có" luôn ở cuối.
-        let order = match (one.0 == LAST, two.0 == LAST) {
+        |one, two| match (one.0 == LAST, two.0 == LAST) {
             (false, false) if turn => order_of(two, one),
             _ => order_of(one, two),
-        };
-        order.then_with(|| compare(&entries[*a as usize], &entries[*b as usize], view.sort))
+        },
+    );
+    rows.sort_by(|a, b| {
+        groups[*a as usize]
+            .cmp(&groups[*b as usize])
+            .then_with(|| order(a, b))
     });
-    let (mut out, mut headings) = (Vec::with_capacity(grouped.len()), Vec::new());
-    for ((_, label), row) in grouped {
-        if headings.last() != Some(&label) {
+    let (mut out, mut headings) = (Vec::with_capacity(rows.len() + names.len()), Vec::new());
+    let mut last = None;
+    for row in rows {
+        let group = groups[row as usize];
+        if last.replace(group) != Some(group) {
             out.push(HEADING | headings.len() as u32);
-            headings.push(label);
+            headings.push(names[group as usize].1.to_string());
         }
         out.push(row);
     }
     (out, headings)
 }
 
-fn order_of(a: &(u8, String), b: &(u8, String)) -> Ordering {
+/// Số thứ tự của giá trị ở từng mục trong `rows`, và một giá trị cho mỗi số. Mỗi giá trị chỉ tính và xếp
+/// một lần, nên so hai mục là so hai số. Hai giá trị so bằng nhau thì cùng số.
+fn ranked<T: Eq + Hash>(
+    entries: &[Entry],
+    rows: &[u32],
+    value: impl Fn(&Entry) -> T,
+    order: impl Fn(&T, &T) -> Ordering,
+) -> (Vec<u32>, Vec<T>) {
+    let mut known: HashMap<T, usize> = HashMap::new();
+    let mut ranks = vec![0; entries.len()];
+    for row in rows {
+        let next = known.len();
+        let id = *known.entry(value(&entries[*row as usize])).or_insert(next);
+        ranks[*row as usize] = id as u32;
+    }
+    let mut values: Vec<(T, usize)> = known.into_iter().collect();
+    values.sort_by(|(a, _), (b, _)| order(a, b));
+    let mut of_id = vec![0; values.len()];
+    let mut kept: Vec<T> = Vec::new();
+    for (value, id) in values {
+        if kept.last().is_none_or(|last| order(last, &value).is_ne()) {
+            kept.push(value);
+        }
+        of_id[id] = kept.len() as u32 - 1;
+    }
+    for row in rows {
+        let rank = &mut ranks[*row as usize];
+        *rank = of_id[*rank as usize];
+    }
+    (ranks, kept)
+}
+
+/// Số thứ tự theo cột chữ phải tính mới có. `None` là so thẳng được.
+fn by_column(entries: &[Entry], rows: &[u32], column: Column) -> Option<Vec<u32>> {
+    let folded = |a: &String, b: &String| natural(a, b);
+    let ranks = match column {
+        Column::Kind => ranked(entries, rows, Entry::extension, Ord::cmp).0,
+        Column::Place => ranked(entries, rows, |entry| fold(&entry.place()), folded).0,
+        Column::Author => {
+            let author = |entry: &Entry| {
+                let more = entry.more.as_ref();
+                more.map_or(String::new(), |more| fold(&more.author))
+            };
+            ranked(entries, rows, author, folded).0
+        }
+        _ => return None,
+    };
+    Some(ranks)
+}
+
+fn order_of(a: &Group, b: &Group) -> Ordering {
     a.0.cmp(&b.0)
         .then_with(|| natural(&fold(&a.1), &fold(&b.1)))
         .then_with(|| a.1.cmp(&b.1))
 }
 
-fn compare(a: &Entry, b: &Entry, sort: Sort) -> Ordering {
-    let by_name = |a: &Entry, b: &Entry| natural(&a.key, &b.key).then_with(|| a.name.cmp(&b.name));
-    let more = |entry: &Entry| entry.more.clone().unwrap_or_default();
+/// `by_rank` là kết quả so theo `by_column`, với các cột có.
+fn compare(a: &Entry, b: &Entry, sort: Sort, by_rank: Option<Ordering>) -> Ordering {
+    let by_name = || natural(&a.key, &b.key).then_with(|| a.name.cmp(&b.name));
+    fn more<T: Default>(entry: &Entry, get: impl Fn(&More) -> T) -> T {
+        entry.more.as_deref().map(get).unwrap_or_default()
+    }
     let order = match sort.column {
-        Column::Name => by_name(a, b),
         Column::Modified => a.modified.cmp(&b.modified),
         Column::Created => a.created.cmp(&b.created),
-        Column::Kind => a.extension().cmp(&b.extension()),
         Column::Size => a.size.cmp(&b.size),
-        Column::Place => natural(&fold(&a.place()), &fold(&b.place())),
-        Column::Author => natural(&fold(&more(a).author), &fold(&more(b).author)),
-        Column::Pixels => more(a).area().cmp(&more(b).area()),
-        Column::Length => more(a).length.cmp(&more(b).length),
-        Column::Free => more(a).free.cmp(&more(b).free),
+        Column::Pixels => more(a, More::area).cmp(&more(b, More::area)),
+        Column::Length => more(a, |more| more.length).cmp(&more(b, |more| more.length)),
+        Column::Free => more(a, |more| more.free).cmp(&more(b, |more| more.free)),
+        Column::Name | Column::Kind | Column::Place | Column::Author => {
+            by_rank.unwrap_or_else(by_name)
+        }
     };
     let order = if sort.descending {
         order.reverse()
@@ -257,15 +320,18 @@ fn compare(a: &Entry, b: &Entry, sort: Sort) -> Ordering {
         order
     };
     // Bằng nhau thì theo tên từ A tới Z, dù đang sắp giảm dần.
-    let order = order.then_with(|| by_name(a, b));
+    let order = order.then_with(by_name);
     b.is_dir().cmp(&a.is_dir()).then(order)
 }
+
+/// Thứ tự của nhóm và tên nhóm.
+type Group = (u8, Cow<'static, str>);
 
 const LAST: u8 = u8::MAX;
 
 /// Nhóm của một mục: thứ tự của nhóm và tên nhóm.
-fn group_of(entry: &Entry, column: Column, days: &Days) -> (u8, String) {
-    let folder = || (0, "Thư mục".to_owned());
+fn group_of(entry: &Entry, column: Column, days: &Days) -> Group {
+    let folder = || (0, "Thư mục".into());
     let (order, label) = match column {
         Column::Modified => day_group(entry.modified, days),
         Column::Created => day_group(entry.created, days),
@@ -275,12 +341,12 @@ fn group_of(entry: &Entry, column: Column, days: &Days) -> (u8, String) {
             (1 + size as u8, size.label())
         }
         Column::Kind if entry.is_dir() => return folder(),
-        Column::Kind => return (1, entry.kind()),
+        Column::Kind => return (1, entry.kind().into()),
         Column::Author | Column::Length | Column::Pixels if entry.is_dir() => return folder(),
         Column::Author => {
             let author = entry.more.as_ref().map(|more| more.author.clone());
             match author.filter(|author| !author.is_empty()) {
-                Some(author) => return (1, author),
+                Some(author) => return (1, author.into()),
                 None => (LAST, "Không có tác giả"),
             }
         }
@@ -288,12 +354,12 @@ fn group_of(entry: &Entry, column: Column, days: &Days) -> (u8, String) {
             let first = entry.key.trim_start().chars().next().unwrap_or(' ');
             return match first {
                 '0'..='9' => (0, "0 – 9".into()),
-                _ if first.is_alphabetic() => (1, first.to_uppercase().collect()),
+                _ if first.is_alphabetic() => (1, first.to_uppercase().collect::<String>().into()),
                 _ => (LAST, "Ký tự khác".into()),
             };
         }
     };
-    (order, label.to_owned())
+    (order, label.into())
 }
 
 /// Ngày mới có số lớn hơn, để sắp theo ngày giảm dần thì "Hôm nay" lên đầu.
@@ -315,7 +381,7 @@ fn day_group(time: u64, days: &Days) -> (u8, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::entry::{DIRECTORY, HIDDEN, More, SYSTEM};
+    use crate::model::entry::{DIRECTORY, HIDDEN, SYSTEM};
     use std::{ffi::OsStr, sync::Arc};
 
     fn entry(name: &str, attributes: u32, size: u64) -> Entry {
