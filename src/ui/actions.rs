@@ -14,7 +14,7 @@ use super::{
     dialogs, list, look,
     menus::{self, Command},
     open::How,
-    preview, sandbox, with,
+    preview, sandbox, setup, with,
 };
 use super::{
     notify::cancel_edit,
@@ -221,6 +221,7 @@ pub fn run(command: Command) {
                 with(|app| app.say("Đã xóa nhật ký."));
             }
         }
+        Command::Setup => setup::show(ui),
         Command::About => dialogs::info(
             ui.window,
             concat!("QCfile ", env!("CARGO_PKG_VERSION")),

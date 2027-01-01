@@ -4,7 +4,7 @@ App quản lý file nhẹ cho Windows 10, chạy cạnh File Explorer. Ưu tiên
 
 ## Dùng lần đầu
 
-1. Tải `qcfile.exe` ở mục [Releases](https://github.com/quoccuong9969ag-oss/QCfile/releases), để ở đâu cũng được rồi mở. Windows có thể hiện "Windows đã bảo vệ máy tính của bạn" vì file chưa có chữ ký: bấm **Thông tin thêm** rồi **Vẫn chạy**.
+1. Tải `qcfile.exe` ở mục [Releases](https://github.com/Gnouc123/QCfile/releases), để ở đâu cũng được rồi mở. Windows có thể hiện "Windows đã bảo vệ máy tính của bạn" vì file chưa có chữ ký: bấm **Thông tin thêm** rồi **Vẫn chạy**. Muốn cài vào máy: **Menu > Cài đặt, gỡ QCfile**. Lần sau có bản mới, tải về rồi mở là app hỏi cập nhật.
 2. App sửa được file ở mọi nơi, trừ thư mục của Windows và Program Files. Xóa thì vào Thùng rác, Ctrl+Z lấy lại được khi app còn mở.
 3. Muốn thử cho yên tâm: bật **Menu > Chế độ thử** rồi chọn một thư mục. App chỉ sửa được trong thư mục đó cho tới khi bạn tắt.
 
@@ -12,13 +12,13 @@ Nâng từ bản 0.8.0: chế độ thử giữ nguyên như bạn đang đặt,
 
 ## Dùng thay File Explorer
 
-Đặt hai file trong thư mục [cai-dat](cai-dat) cạnh `qcfile.exe`, rồi mở `Thay Explorer.cmd`. Từ đó Win+E, thư mục, ổ đĩa, This PC, Thùng rác và nút "Hiện trong thư mục" của app khác mở bằng QCfile. Mở `Tra ve Explorer.cmd` để trả về như cũ. App nào tự gọi thẳng `explorer.exe` cũng được chuyển sang QCfile, nhờ một tiến trình nhỏ chạy nền từ lúc đăng nhập Windows. Control Panel, file ZIP, thư viện và Quick access vẫn mở bằng Explorer. Trước khi thay `qcfile.exe` bằng bản mới, mở `Tra ve Explorer.cmd` để tiến trình đó dừng. Taskbar, menu Start và màn hình nền vẫn là của Explorer.
+Chọn **Menu > Cài đặt, gỡ QCfile**, rồi **Cài và thay File Explorer**. Từ đó Win+E, thư mục, ổ đĩa, This PC, Thùng rác và nút "Hiện trong thư mục" của app khác mở bằng QCfile. Cũng mục đó có nút **Trả về File Explorer** và **Gỡ QCfile**. App nào tự gọi thẳng `explorer.exe` cũng được chuyển sang QCfile, nhờ một tiến trình nhỏ chạy nền từ lúc đăng nhập Windows. Control Panel, file ZIP, thư viện và Quick access vẫn mở bằng Explorer. Không muốn cài thì đặt hai file trong thư mục [cai-dat](cai-dat) cạnh `qcfile.exe`, mở `Thay Explorer.cmd` để thay và `Tra ve Explorer.cmd` để trả về. Taskbar, menu Start và màn hình nền vẫn là của Explorer.
 
 App khác muốn nhờ QCfile mở thư mục và chọn sẵn một file: xem [cai-dat/GOI-TU-APP-KHAC.md](cai-dat/GOI-TU-APP-KHAC.md).
 
 ## Chưa thử
 
-App được kiểm tra tự động trên máy ảo Windows của GitHub. Chưa kiểm tra trên Windows 10, USB thật, ổ mạng thật, OneDrive, máy yếu và nhiều màn hình có mức phóng to khác nhau. Dữ liệu quan trọng nên có bản sao lưu.
+App được kiểm tra tự động trên máy ảo Windows của GitHub. Bộ kiểm tra tự động chưa chạy trên máy thật nào, kể cả Windows 10 và máy yếu. Chưa kiểm tra với USB thật, ổ mạng thật, OneDrive và nhiều màn hình có mức phóng to khác nhau. Dữ liệu quan trọng nên có bản sao lưu.
 
 Giao diện sáng hay tối theo cài đặt của Windows.
 

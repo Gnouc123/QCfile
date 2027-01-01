@@ -1,11 +1,15 @@
 # Nhật ký thay đổi
 
-## Chưa phát hành
+## 1.12.0
+
+Tìm trong nội dung nhanh hơn nhiều, và cài, cập nhật, gỡ ngay trong app.
 
 - Tìm chữ bên trong file nhanh gần gấp đôi: app đọc hai file cùng lúc, máy có từ bốn nhân thật thì ba. Kết quả như cũ.
 - Khi tìm cả trong nội dung, file khớp tên hiện ngay, không phải chờ sau các file đang đọc.
 - Gõ thêm hay bớt chữ khi tìm trong nội dung: app nhớ chữ của các file vừa đọc nên ra kết quả gần như ngay, không đọc lại từ đầu. Chữ chỉ nằm trong RAM, tối đa khoảng 32 MB, và được bỏ khi đổi thư mục, 10 giây sau khi xóa ô tìm, hoặc 2 phút không tìm.
 - Sắp xếp theo Loại, Nằm trong, Tác giả và chia nhóm trong thư mục hàng chục nghìn mục nhanh hơn từ 3 đến 10 lần. Thứ tự như cũ.
+- **Menu > Cài đặt, gỡ QCfile**: chép app vào Program Files, thêm vào menu Start và danh sách app của Windows, chọn có thay File Explorer hay không. Gỡ thì File Explorer được trả về trước.
+- Cập nhật: tải bản mới về rồi mở, app hỏi có cập nhật không và tự làm hết. Không còn phải trả về Explorer, thay file, rồi thay lại. App không tự tải gì từ mạng.
 
 ## 1.11.0
 

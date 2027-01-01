@@ -11,5 +11,6 @@ pub mod names;
 pub mod place;
 pub mod rules;
 pub mod settings;
+pub mod setup;
 pub mod text;
 pub mod view;

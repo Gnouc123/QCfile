@@ -3,6 +3,7 @@
 mod bin;
 pub mod engine;
 pub mod gate;
+pub mod install;
 mod many;
 pub mod own;
 pub mod shell;
