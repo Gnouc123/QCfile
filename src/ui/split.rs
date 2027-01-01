@@ -24,7 +24,8 @@ enum Edge {
 }
 
 thread_local! {
-    static DRAGGED: Cell<Option<Edge>> = const { Cell::new(None) };
+    /// Khe đang kéo, và chỗ bấm xuống.
+    static DRAGGED: Cell<Option<(Edge, i32)>> = const { Cell::new(None) };
 }
 
 fn width(ui: Ui) -> i32 {
@@ -60,6 +61,20 @@ fn edge_at(ui: Ui, at: POINT) -> Option<Edge> {
     }
 }
 
+/// Đưa khe tới chỗ con trỏ chuột.
+fn follow(ui: Ui, edge: Edge, x: i32) {
+    with(|app| {
+        let within = |value: i32| value.clamp(*SIDE_WIDTHS.start(), *SIDE_WIDTHS.end());
+        match edge {
+            Edge::Side => app.ui.side = within(ui.unscale(x)),
+            Edge::Preview => {
+                app.ui.preview_side = within(ui.unscale(width(ui) - x) - 4);
+            }
+        }
+        app.ui.layout();
+    });
+}
+
 /// Tin chuột của cửa sổ chính. `true` là đã xử lý.
 pub fn mouse(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
     let Some(ui) = with(|app| app.ui) else {
@@ -88,7 +103,7 @@ pub fn mouse(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
         }
         WM_LBUTTONDOWN => {
             let edge = edge_at(ui, at);
-            DRAGGED.set(edge);
+            DRAGGED.set(edge.map(|edge| (edge, at.x)));
             if edge.is_some() {
                 // SAFETY: cửa sổ của luồng này; trả lại khi nhả chuột.
                 unsafe { SetCapture(ui.window) };
@@ -96,24 +111,19 @@ pub fn mouse(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
             edge.is_some()
         }
         WM_MOUSEMOVE => {
-            let Some(edge) = DRAGGED.get() else {
+            let Some((edge, _)) = DRAGGED.get() else {
                 return false;
             };
-            with(|app| {
-                let within = |value: i32| value.clamp(*SIDE_WIDTHS.start(), *SIDE_WIDTHS.end());
-                match edge {
-                    Edge::Side => app.ui.side = within(ui.unscale(at.x)),
-                    Edge::Preview => {
-                        app.ui.preview_side = within(ui.unscale(width(ui) - at.x) - 4);
-                    }
-                }
-                app.ui.layout();
-            });
+            follow(ui, edge, at.x);
             true
         }
         WM_LBUTTONUP => {
-            if DRAGGED.take().is_none() {
+            let Some((edge, start)) = DRAGGED.take() else {
                 return false;
+            };
+            // Nhả ngay sau khi kéo thì Windows có thể gộp mất tin di chuyển cuối.
+            if at.x != start {
+                follow(ui, edge, at.x);
             }
             // SAFETY: đi cặp với SetCapture ở trên.
             let _ = unsafe { ReleaseCapture() };
