@@ -29,6 +29,7 @@ mod previewer;
 mod reveal;
 mod rows;
 mod search;
+mod setup;
 mod shell_host;
 mod shell_menu;
 mod split;
@@ -324,6 +325,12 @@ pub fn run() -> Result<()> {
             return Ok(());
         }
         _ => {}
+    }
+    if let Some(code) = setup::run() {
+        std::process::exit(code);
+    }
+    if setup::offered() {
+        return Ok(());
     }
     let first = env::args_os().nth(1);
     let (asked, wanted) = if first.as_deref() == Some(OsStr::new(reveal::SWITCH)) {

@@ -62,7 +62,7 @@ commands! {
     CopyPath, Properties, Pin, SelectAll, Stop,
     ShowHidden, Sandbox, PickSandbox, ShowJournal, ClearJournal, About,
     OpenPlace, IconsSmall, IconsMedium, IconsLarge, IconsBigger, ShellMenu, IconsSmaller,
-    IconsGrid, IconsBigGrid, FindMenu, Preview, Restore, EmptyBin, QuickFind,
+    IconsGrid, IconsBigGrid, FindMenu, Preview, Restore, EmptyBin, QuickFind, Setup,
 }
 
 fn is_down(key: VIRTUAL_KEY) -> bool {
@@ -543,6 +543,7 @@ pub fn main_menu() {
     menu.line();
     menu.add(Command::ShowJournal, "Xem nhật ký", true);
     menu.add(Command::ClearJournal, "Xóa nhật ký...", true);
+    menu.add(Command::Setup, "Cài đặt, gỡ QCfile...", true);
     menu.add(Command::About, "Giới thiệu", true);
     let mut area = RECT::default();
     // SAFETY: `area` là biến cục bộ.
