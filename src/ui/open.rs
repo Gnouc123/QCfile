@@ -29,9 +29,9 @@ use windows::{
                 SHOpenWithDialog, ShellExecuteExW, ShellLink,
             },
             WindowsAndMessaging::{
-                DispatchMessageW, EnumThreadWindows, EnumWindows, GetForegroundWindow, GetMessageW,
-                GetWindowThreadProcessId, IsWindowVisible, KillTimer, MSG, SW_SHOWNORMAL, SetTimer,
-                TranslateMessage, WM_TIMER,
+                DispatchMessageW, EnumThreadWindows, EnumWindows, GetClassNameW,
+                GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, IsWindowVisible,
+                KillTimer, MSG, SW_SHOWNORMAL, SetTimer, TranslateMessage, WM_TIMER,
             },
         },
     },
@@ -165,7 +165,7 @@ impl BoxWatch {
     }
 }
 
-/// Các cửa sổ đang hiện của tiến trình này.
+/// Các hộp thoại đang hiện của tiến trình này.
 fn own_windows() -> Vec<isize> {
     let mut found: Vec<isize> = Vec::new();
     // SAFETY: `found` còn sống tới hết lời gọi.
@@ -173,12 +173,22 @@ fn own_windows() -> Vec<isize> {
     found
 }
 
+/// Trong lúc mở file, Windows còn tạo các cửa sổ phụ mà người dùng không thấy.
+fn is_dialog(window: HWND) -> bool {
+    let mut class = [0u16; 32];
+    // SAFETY: bộ đệm cục bộ; cửa sổ đã mất thì các hàm trả về 0.
+    unsafe {
+        let length = GetClassNameW(window, &mut class) as usize;
+        String::from_utf16_lossy(&class[..length]) == "#32770" && IsWindowVisible(window).as_bool()
+    }
+}
+
 extern "system" fn add_own(window: HWND, found: LPARAM) -> BOOL {
     let mut process = 0;
     // SAFETY: `found` trỏ tới biến cục bộ của `own_windows`, còn sống trong lúc đếm.
     unsafe {
         GetWindowThreadProcessId(window, Some(&mut process));
-        if process == GetCurrentProcessId() && IsWindowVisible(window).as_bool() {
+        if process == GetCurrentProcessId() && is_dialog(window) {
             (*(found.0 as *mut Vec<isize>)).push(window.0 as isize);
         }
     }
@@ -256,6 +266,13 @@ fn run(mail: &Mailbox, path: &Path, how: How) {
     // SAFETY: các chuỗi trong `info` sống tới hết lời gọi. Lỗi thì Windows tự báo, trừ lỗi "đã hủy".
     let result = unsafe { ShellExecuteExW(&mut info) };
     let saw_box = watch.is_some_and(BoxWatch::saw_box);
+    if target.is_some() {
+        mail.send(Event::Progress(format!(
+            "TẠM: {saw_box} {:?} {:?}",
+            result.as_ref().err().map(|error| error.code()),
+            is_asking()
+        )));
+    }
     if let (Some(target), Err(error)) = (target, &result)
         && error.code() == ERROR_CANCELLED.to_hresult()
         && !saw_box

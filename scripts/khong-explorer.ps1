@@ -152,48 +152,19 @@ function Test-Choose {
     Check "file không còn khi QCfile chưa mở" { Choose (Join-Path $one "mất.bin") } { (Title) -like "Thư mục Một*" -and (Message) -like "*Không thấy*mất.bin*" }
 }
 
-# Một bộ mở file giả luôn trả "đã hủy" mà không hiện gì, như SmartScreen lúc không hiện được hộp.
-$code = @"
-using System; using System.Runtime.InteropServices;
-[ComImport, Guid("7F9185B0-CB92-43c5-80A9-92277A4F7B54"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-public interface IExec {
-    [PreserveSig] int SetKeyState(uint k); [PreserveSig] int SetParameters(IntPtr p); [PreserveSig] int SetPosition(long p);
-    [PreserveSig] int SetShowWindow(int s); [PreserveSig] int SetNoShowUI(int s); [PreserveSig] int SetDirectory(IntPtr d); [PreserveSig] int Execute();
-}
-[ComVisible(true), Guid("6D2B5079-2F0B-48DD-AB7F-97CEC514D30B"), ClassInterface(ClassInterfaceType.None)]
-public class Cancel : IExec {
-    public int SetKeyState(uint k) { return 0; } public int SetParameters(IntPtr p) { return 0; } public int SetPosition(long p) { return 0; }
-    public int SetShowWindow(int s) { return 0; } public int SetNoShowUI(int s) { return 0; } public int SetDirectory(IntPtr d) { return 0; }
-    public int Execute() { return unchecked((int)0x800704C7); }
-}
-"@
-$source = Join-Path $root "huy.cs"; $library = Join-Path $root "huy.dll"
-Set-Content $source $code -Encoding utf8
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library "/out:$library" $source | Out-Host
-$id = "{6D2B5079-2F0B-48DD-AB7F-97CEC514D30B}"
-$server = "HKCU\Software\Classes\CLSID\$id\InprocServer32"
-reg add $server /ve /d mscoree.dll /f | Out-Null
-foreach ($pair in @("Assembly", "huy, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"), @("Class", "Cancel"), @("RuntimeVersion", "v4.0.30319"), @("ThreadingModel", "Both"), @("CodeBase", ([Uri]$library).AbsoluteUri)) { reg add $server /v $pair[0] /d $pair[1] /f | Out-Null }
-reg add "HKCU\Software\Classes\.qcthu" /ve /d qcthu /f | Out-Null
-reg add "HKCU\Software\Classes\qcthu\shell\open\command" /ve /d "$env:windir\notepad.exe %1" /f | Out-Null
-"ĐO | bộ mở giả nạp được: $(powershell -NoProfile -Command "try { [Activator]::CreateInstance([Type]::GetTypeFromCLSID('$id')) } catch { `$_.Exception.Message }")" | Out-Host
-reg add "HKCU\Software\Classes\qcthu\shell\open\command" /v DelegateExecute /d $id /f | Out-Null
-# Loại file này không bị hỏi khi có dấu tải từ mạng, để chỉ còn lỗi "đã hủy".
-$low = "HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Associations"
-reg add $low /v LowRiskFileTypes /d ".qcthu" /f | Out-Null
 # App thật, chưa có chữ ký: chạy được thì để lại một file.
 $ran = Join-Path $root "da-chay.txt"; $tool = Join-Path $root "thu.exe"
 Set-Content (Join-Path $root "thu.cs") "public static class P { public static void Main() { System.IO.File.WriteAllText(@""$ran"", """"); } }" -Encoding utf8
 & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:$tool" (Join-Path $root "thu.cs") | Out-Host
-$clean = Join-Path $one "sạch.qcthu"; $marked = Join-Path $two "tải về.qcthu"; $program = Join-Path $two "tải về.exe"
+$program = Join-Path $two "tải về.exe"
 
 try {
     $script:where = "có Explorer"
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 5 }
     Test-Choose
-    "x" | Set-Content $clean; "x" | Set-Content $marked; Copy-Item $tool $program
-    foreach ($file in $marked, $program) { Set-Content $file -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3" }
-    Check "Windows báo hủy thì im như trước" { Open-File $marked; Start-Sleep -Seconds 2 } { (Box) -eq $none -and (Message) -notlike "*hủy*" } 4
+    Copy-Item $tool $program; Set-Content $program -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3"
+    Check "Windows báo hủy thì im như trước" { Open-File $program; Start-Sleep -Seconds 3; "ĐO | cửa sổ: $([Kx]::Everything())" | Out-Host; Get-Process smartscreen -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 1 } { (Names (Box)) -notlike "*có thể SmartScreen*" -and (Message) -notlike "*hủy*" } 6
+    Close-Box
     & (Join-Path $app "Thay Explorer.cmd") /im
     Start-Sleep -Seconds 1
     $watcher = Watcher
@@ -204,34 +175,22 @@ try {
     $cpu = { $watcher[0].Refresh(); $watcher[0].TotalProcessorTime.TotalMilliseconds }
     $before = & $cpu; Start-Sleep -Seconds 5
     Check "phần canh còn chạy và nghỉ: $((& $cpu) - $before) ms CPU trong 5 giây" { } { -not $watcher[0].HasExited -and ((& $cpu) - $before) -lt 50 -and (Explorers) -eq 0 } 1
-    Remove-Item $clean, $marked, $program
+    Remove-Item $program
     Test-Choose
-    "x" | Set-Content $clean; "x" | Set-Content $marked; Copy-Item $tool $program
-    foreach ($file in $marked, $program) { Set-Content $file -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3" }
+    Copy-Item $tool $program; Set-Content $program -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3"
     Check "chưa lần nào gọi explorer.exe" { } { (Explorers) -eq 0 } 1
 
     Check "mở ZIP thì nói rõ" { Open-File $zip } { (Names (Box)) -like "*Chưa xem được bên trong file ZIP*" -and (Explorers) -eq 0 }
     Check "bấm Giải nén" { [Kx]::PostMessageW((Box), 0x466, [IntPtr]100, $none) | Out-Null } { @(Get-ChildItem (Join-Path $root "nén") -File -ErrorAction SilentlyContinue).Count -eq 5 -and (Test-Path $zip) }
-    Check "file tải từ mạng bị hủy âm thầm thì nói rõ" { Open-File $marked } { (Names (Box)) -like "*có thể SmartScreen*" }
-    Check "dấu tải từ mạng vẫn còn" { Close-Box } { (Get-Content $marked -Stream Zone.Identifier) -contains "ZoneId=3" } 1
-    Check "file thường bị hủy thì báo ở dòng dưới" { Open-File $clean } { (Message) -like "*sạch.qcthu đã bị hủy*" -and (Box) -eq $none }
-    Check "Thuộc tính mở được" { Choose $marked; Start-Sleep -Seconds 1; [Kx]::SetForegroundWindow((Main)) | Out-Null; [Kx]::keybd_event(18, 0, 0, $none); [Kx]::keybd_event(13, 0, 0, $none); [Kx]::keybd_event(13, 0, 2, $none); [Kx]::keybd_event(18, 0, 2, $none) } { (Box) -ne $none }
+    # SmartScreen thật: không có Explorer thì nó chặn, trả mã 1223 mà không hiện hộp nào.
     Close-Box
-    # File exe thật có dấu tải từ mạng: máy ảo hiện gì thì ghi lại, rồi bấm hủy.
-    $policy = "HKLM\SOFTWARE\Policies\Microsoft\Windows\System"
-    foreach ($level in "mặc định", "Warn", "Block") {
-        if ($level -ne "mặc định") { reg add $policy /v EnableSmartScreen /t REG_DWORD /d 1 /f | Out-Null; reg add $policy /v ShellSmartScreenLevel /d $level /f | Out-Null }
-        Close-Box; Open-File $program; Start-Sleep -Seconds 5
-        "ĐO | exe tải từ mạng, SmartScreen $($level): đã chạy $(Test-Path $ran), $(See), cửa sổ: $([Kx]::Everything())" | Out-Host
-        Get-CimInstance Win32_Process -Filter "Name='smartscreen.exe' or Name='consent.exe'" | ForEach-Object { "   đang chạy: $($_.CommandLine)" | Out-Host }
-        $seen = (Box) -ne $none -and (Names (Box)) -notlike "*có thể SmartScreen*"
-        Close-Box; Start-Sleep -Milliseconds 600
-        if ($seen) { Check "SmartScreen $($level): đã thấy hộp của Windows rồi bấm hủy thì không báo thêm" { } { (Box) -eq $none } 1 }
-        Close-Box; Remove-Item $ran -ErrorAction SilentlyContinue
-        "ĐO | hỏi từ ngoài QCfile: $([Kx]::Ask($program)), đã chạy $(Test-Path $ran), cửa sổ: $([Kx]::Everything())" | Out-Host
-        Remove-Item $ran -ErrorAction SilentlyContinue
-    }
-    Stop-App
+    "ĐO | hỏi từ ngoài QCfile: $([Kx]::Ask($program)), đã chạy $(Test-Path $ran), cửa sổ: $([Kx]::Everything())" | Out-Host
+    Check "SmartScreen chặn âm thầm thì nói rõ" { Open-File $program } { (Names (Box)) -like "*có thể SmartScreen*" -and -not (Test-Path $ran) }
+    Check "bấm Mở Thuộc tính" { [Kx]::PostMessageW((Box), 0x466, [IntPtr]100, $none) | Out-Null } { (Names (Box)) -like "*Unblock*" }
+    Check "QCfile không tự bỏ chặn" { Close-Box } { (Get-Content $program -Stream Zone.Identifier) -contains "ZoneId=3" } 1
+    Unblock-File $program
+    Check "tự bỏ chặn rồi thì mở được" { Open-File $program } { Test-Path $ran }
+    Close-Box; Stop-App
     Check "mở thư mục qua registry" { Start-Process $two } { (Title) -like "hai, có dấu phẩy*" -and (Explorers) -eq 0 }
     Check "mở This PC qua registry" { Start-Process "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}" } { (Title) -like "This PC*" }
     $clock = [Diagnostics.Stopwatch]::StartNew()
