@@ -4,6 +4,7 @@
 use std::{
     collections::BTreeMap,
     env, fs,
+    io::Write,
     os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
 };
@@ -172,4 +173,43 @@ impl Ask for Answers {
 pub fn disk(name: &str) -> PathBuf {
     let letter = env::var(name).unwrap_or_else(|_| panic!("thiếu {name}"));
     PathBuf::from(format!("{letter}:\\"))
+}
+
+/// File ZIP có các phần cho sẵn, như Word và Excel.
+pub fn pack(path: &Path, files: &[(&str, &str)]) {
+    let mut packed = zip::ZipWriter::new(fs::File::create(path).unwrap());
+    for (name, text) in files {
+        let options = zip::write::SimpleFileOptions::default();
+        packed.start_file(*name, options).unwrap();
+        packed.write_all(text.as_bytes()).unwrap();
+    }
+    packed.finish().unwrap();
+}
+
+/// PDF một trang, một dòng chữ.
+pub fn pdf(text: &str) -> Vec<u8> {
+    let stream = format!("BT /F1 24 Tf 72 700 Td ({text}) Tj ET");
+    let parts = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+         /Resources << /Font << /F1 5 0 R >> >> >>"
+            .to_owned(),
+        format!(
+            "<< /Length {} >>\nstream\n{stream}\nendstream",
+            stream.len()
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    let mut out = "%PDF-1.4\n".to_owned();
+    let mut table = String::new();
+    for (index, part) in parts.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", out.len());
+        out += &format!("{} 0 obj\n{part}\nendobj\n", index + 1);
+    }
+    let start = out.len();
+    out += &format!(
+        "xref\n0 6\n0000000000 65535 f \n{table}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n"
+    );
+    out.into_bytes()
 }

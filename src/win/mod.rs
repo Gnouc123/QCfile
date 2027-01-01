@@ -16,7 +16,10 @@ use windows::{
         Foundation::{CloseHandle, FILETIME, SYSTEMTIME, UNICODE_STRING, WIN32_ERROR},
         System::{
             Com::{CoTaskMemFree, IBindCtx},
-            SystemInformation::GetLocalTime,
+            SystemInformation::{
+                GetLocalTime, GetLogicalProcessorInformation, RelationProcessorCore,
+                SYSTEM_LOGICAL_PROCESSOR_INFORMATION,
+            },
             Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
             Time::{
                 FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
@@ -105,6 +108,26 @@ pub fn item_path(item: &IShellItem) -> PathBuf {
 pub fn has_shell() -> bool {
     // SAFETY: hàm không có điều kiện gì.
     !unsafe { GetShellWindow() }.is_invalid()
+}
+
+/// Số nhân thật của máy, không tính luồng ảo. Không hỏi được thì 1.
+pub fn cores() -> usize {
+    let size = size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION>();
+    let mut length = 0;
+    // SAFETY: lần đầu chỉ hỏi cỡ; lần sau bộ đệm dài đúng cỡ đã báo cho Windows.
+    unsafe {
+        let _ = GetLogicalProcessorInformation(None, &mut length);
+        let mut list =
+            vec![SYSTEM_LOGICAL_PROCESSOR_INFORMATION::default(); length as usize / size];
+        length = (list.len() * size) as u32;
+        if GetLogicalProcessorInformation(Some(list.as_mut_ptr()), &mut length).is_err() {
+            return 1;
+        }
+        list.iter()
+            .filter(|part| part.Relationship == RelationProcessorCore)
+            .count()
+            .max(1)
+    }
 }
 
 /// Câu lệnh đã gọi một tiến trình đang chạy.
